@@ -788,6 +788,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
                    <h4 className="ui-static-980d0fe234" >Technical Parameters</h4>
                    <div className="ui-static-af81cc4264" style={{display: 'flex', flexDirection: 'column'}}>
                      {editableTemplateFields.map((f, i) => (
+                       <div key={i}>
                          <label className="ui-static-5828b8b2e5" style={{display: 'block'}}>{f.name}</label>
                          <input 
                            type={f.type === 'number' ? 'number' : 'text'} 
