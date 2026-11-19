@@ -15,6 +15,7 @@ export default function CustomerServiceInventory({
   services = [],
   templates = [],
   archivedCustomers = [],
+  duplicateSuggestions: providedDuplicateSuggestions = null,
   canManage = false,
   initialFilterPatch = null,
   openDuplicatesSignal = 0,
@@ -92,8 +93,8 @@ export default function CustomerServiceInventory({
   }, [services]);
 
   const duplicateSuggestions = useMemo(
-    () => findCustomerDuplicateSuggestions(customers, { serviceCounts }),
-    [customers, serviceCounts],
+    () => providedDuplicateSuggestions ?? findCustomerDuplicateSuggestions(customers, { serviceCounts }),
+    [providedDuplicateSuggestions, customers, serviceCounts],
   );
 
   const view = selectServiceInventory({ customers, services, ...filters, page });

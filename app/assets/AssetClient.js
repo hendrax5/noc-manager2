@@ -127,10 +127,11 @@ export default function AssetClient({
     return map;
   }, [services]);
 
-  const duplicateCount = useMemo(
-    () => findCustomerDuplicateSuggestions(customers, { serviceCounts }).length,
+  const duplicateSuggestions = useMemo(
+    () => findCustomerDuplicateSuggestions(customers, { serviceCounts }),
     [customers, serviceCounts],
   );
+  const duplicateCount = duplicateSuggestions.length;
   const pendingServiceCount = useMemo(
     () => services.filter((s) => s.status === 'Pending').length,
     [services],
@@ -261,6 +262,7 @@ export default function AssetClient({
           services={services}
           templates={templates}
           archivedCustomers={archivedCustomers}
+          duplicateSuggestions={duplicateSuggestions}
           canManage={isAdmin}
           initialFilterPatch={inventoryFilterPatch}
           openDuplicatesSignal={openDuplicatesSignal}
