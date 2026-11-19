@@ -1,6 +1,6 @@
 'use client';
 import CapacityInput from '@/components/CapacityInput';
-import {isDarkFiber,isPairField,readPairCount} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isPairField,isSpaceField,readPairCount} from '@/lib/services/productUnits';
 
 
 import {minimumBandwidthGbps} from '@/lib/services/productBandwidth';
@@ -175,8 +175,8 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
                   <small>Digunakan untuk menautkan trouble dan laporan SLA per layanan.</small>
                 </div>
                 <div>
-                  <CapacityInput id="service-capacity" unit={isDarkFiber(selectedTemplate)?'pair':'Gbps'} min={isDarkFiber(selectedTemplate)?1:minimumBandwidthGbps(selectedTemplate)} value={isDarkFiber(selectedTemplate)?customData.pairCount??1:customData.bandwidthMbps==null?'':customData.bandwidthMbps/1000} onChange={e=>setCustomData({...customData,...(isDarkFiber(selectedTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?null:Number(e.target.value)*1000})})}/>
-                  <small>Kapasitas awal untuk Inventory. Kapasitas tujuan dapat dilengkapi pada tiket instalasi.</small>
+                  <CapacityInput id="service-capacity" label={isColocation(selectedTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(selectedTemplate)?'pair':isColocation(selectedTemplate)?'U':'Gbps'} min={isDarkFiber(selectedTemplate)||isColocation(selectedTemplate)?1:minimumBandwidthGbps(selectedTemplate)} value={isDarkFiber(selectedTemplate)?customData.pairCount??1:isColocation(selectedTemplate)?customData.spaceU??customData.Colocation??'':customData.bandwidthMbps==null?'':customData.bandwidthMbps/1000} onChange={e=>setCustomData({...customData,...(isDarkFiber(selectedTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(selectedTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?'':Number(e.target.value)*1000})})}/>
+                  <small>{isColocation(selectedTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':'Kapasitas awal untuk Inventory. Kapasitas tujuan dapat dilengkapi pada tiket instalasi.'}</small>
                 </div>
               </div>
             </div>
@@ -195,7 +195,7 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
                 </div>
               ) : (
                 <div className="ui-static-92254f43e7" style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))'}}>
-                  {dynamicFields.filter(f=>!isBandwidthField(f.name)&&!isPlaceholderField(f.name)&&!isPairField(f.name)).map((f, i) => (
+                  {dynamicFields.filter(f=>!isBandwidthField(f.name)&&!isPlaceholderField(f.name)&&!isPairField(f.name)&&!(isColocation(selectedTemplate)&&isSpaceField(f.name))).map((f, i) => (
                     <div key={i} className="bg-white-card ui-static-cb39be5cc9" >
                       <label className="ui-static-98c683fce1" style={{display: 'block'}}>{f.name}</label>
                       <input 

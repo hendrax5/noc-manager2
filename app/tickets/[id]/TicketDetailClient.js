@@ -763,7 +763,7 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
                       {Object.entries(formData.customData).filter(([k, v]) => v).map(([k, v]) => (
                         <div key={k} className="ui-static-af81cc4264" style={{display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) 4fr'}}>
                           <span className="ui-static-b9b52aa8d4" >{k}</span>
-                          <span className="ui-static-bffd53f399" >{v}</span>
+                          <span className="ui-static-bffd53f399" >{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
                         </div>
                       ))}
                     </div>

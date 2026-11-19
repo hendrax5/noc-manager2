@@ -1,6 +1,6 @@
 "use client";
 import CapacityInput from './CapacityInput';
-import {isDarkFiber,isPairField,readPairCount} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isPairField,isSpaceField,readPairCount,readSpaceU} from '@/lib/services/productUnits';
 
 import {isBandwidthField,isCircuitField,isPlaceholderField} from '@/lib/services/fields';
 import {minimumBandwidthGbps} from '@/lib/services/productBandwidth';
@@ -21,10 +21,10 @@ export default function ServiceWorkFields({value,onChange,services=[],serviceTem
  const local=v=>v?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(v)).replace(' ','T'):'';
  const bandwidth=r.bandwidthGbps??(r.bandwidthMbps==null?'':mbpsToGbps(r.bandwidthMbps));
  const product=serviceTemplates.find(t=>t.id===Number(r.targetTemplateId||service?.templateId));
- const fiber=isDarkFiber(product);const fields=product?.fields;let extras=[];try{extras=typeof fields==='string'?JSON.parse(fields):fields||[];}catch{}
+ const fiber=isDarkFiber(product),colo=isColocation(product);const fields=product?.fields;let extras=[];try{extras=typeof fields==='string'?JSON.parse(fields):fields||[];}catch{}
  return <section className={styles.fields} aria-label="Pekerjaan layanan">
- {operation==='Installation'&&value.editExistingServiceWork?<p>Customer/CID instalasi tetap: {service?.customer?.name} / {service?.cid}. Ubah rencana bandwidth dan RFS di bawah.</p>:<TicketServicePicker services={services} selectedIds={value.serviceIds||[]} single onChange={serviceIds=>onChange({serviceIds,serviceChange:{}})}/> }
- {service&&<p className={styles.summary}>Customer: {service.customer?.name||'—'} · {isDarkFiber(service.template)?'Jumlah pair saat ini: '+(readPairCount(service)??'Belum diketahui'):'Bandwidth '+(bod?'normal':'saat ini')+': '+(normal==null?'Belum diketahui':mbpsToGbps(normal)+' Gbps')}</p>}
+ {operation==='Installation'&&value.editExistingServiceWork?<p>Customer/CID instalasi tetap: {service?.customer?.name} / {service?.cid}. Ubah rencana {colo?'space':'bandwidth'} dan RFS di bawah.</p>:<TicketServicePicker services={services} selectedIds={value.serviceIds||[]} single onChange={serviceIds=>onChange({serviceIds,serviceChange:{}})}/> }
+ {service&&<p className={styles.summary}>Customer: {service.customer?.name||'—'} · {isDarkFiber(service.template)?'Jumlah pair saat ini: '+(readPairCount(service)??'Belum diketahui'):isColocation(service.template)?'Space saat ini: '+(readSpaceU(service)??'Belum diketahui')+' U':'Bandwidth '+(bod?'normal':'saat ini')+': '+(normal==null?'Belum diketahui':mbpsToGbps(normal)+' Gbps')}</p>}
  {operation&&<>
  {dataCenter?<>
  <p className={styles.summary}>Perusahaan layanan: {service?.company||'Belum dipetakan'} · Pelaksana: SDC (NocDatacenter)</p>
@@ -37,9 +37,9 @@ export default function ServiceWorkFields({value,onChange,services=[],serviceTem
  </>:<>
  {!termination&&<>
  {!capacityOnly&&<><label htmlFor={id+'-product'}>Produk/Layanan tujuan</label><select id={id+'-product'} required value={r.targetTemplateId||service?.templateId||''} onChange={e=>update({targetTemplateId:Number(e.target.value),targetCustomData:{},pairCount:1})}><option value="">Pilih produk/layanan</option>{serviceTemplates.filter(t=>t.active!==false).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></>}
- <CapacityInput id={id+'-capacity'} label={bod?'Kapasitas BOD':'Kapasitas'} unit={fiber?'pair':'Gbps'} min={fiber?1:minimumBandwidthGbps(product)} required={fiber||capacityOnly} value={fiber?r.pairCount??readPairCount(service)??1:bandwidth} onChange={e=>update(fiber?{pairCount:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:undefined,bandwidthGbps:e.target.value===''?'':Number(e.target.value)})}/>
+ <CapacityInput id={id+'-capacity'} label={bod?'Kapasitas BOD':colo?'Space':'Kapasitas'} unit={fiber?'pair':colo?'U':'Gbps'} min={fiber||colo?1:minimumBandwidthGbps(product)} required={fiber||colo||capacityOnly} value={fiber?r.pairCount??readPairCount(service)??1:colo?r.spaceU??readSpaceU(service)??'':bandwidth} onChange={e=>update(fiber?{pairCount:e.target.value===''?'':Number(e.target.value)}:colo?{spaceU:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:undefined,bandwidthGbps:e.target.value===''?'':Number(e.target.value)})}/>
  {minimumBandwidthGbps(product)===10&&<small>OPEN PORT minimal 10 Gbps.</small>}
- {!capacityOnly&&Array.isArray(extras)&&extras.filter(f=>f.required&&!isPlaceholderField(f.name)&&!isBandwidthField(f.name)&&!isCircuitField(f.name)&&!isPairField(f.name)).map((f,i)=><div key={f.name}><label htmlFor={id+'-extra-'+i}>{f.name}</label>{f.type==='select'?<select id={id+'-extra-'+i} required value={r.targetCustomData?.[f.name]??service?.customData?.[f.name]??''} onChange={e=>update({targetCustomData:{...r.targetCustomData,[f.name]:e.target.value}})}><option value="">Pilih {f.name}</option>{(Array.isArray(f.options)?f.options:String(f.options||'').split(',')).map(o=><option key={o}>{o}</option>)}</select>:<input id={id+'-extra-'+i} required value={r.targetCustomData?.[f.name]??service?.customData?.[f.name]??''} onChange={e=>update({targetCustomData:{...r.targetCustomData,[f.name]:e.target.value}})}/>}</div>)}
+ {!capacityOnly&&Array.isArray(extras)&&extras.filter(f=>f.required&&!isPlaceholderField(f.name)&&!isBandwidthField(f.name)&&!isCircuitField(f.name)&&!isPairField(f.name)&&!(colo&&isSpaceField(f.name))).map((f,i)=><div key={f.name}><label htmlFor={id+'-extra-'+i}>{f.name}</label>{f.type==='select'?<select id={id+'-extra-'+i} required value={r.targetCustomData?.[f.name]??service?.customData?.[f.name]??''} onChange={e=>update({targetCustomData:{...r.targetCustomData,[f.name]:e.target.value}})}><option value="">Pilih {f.name}</option>{(Array.isArray(f.options)?f.options:String(f.options||'').split(',')).map(o=><option key={o}>{o}</option>)}</select>:<input id={id+'-extra-'+i} required value={r.targetCustomData?.[f.name]??service?.customData?.[f.name]??''} onChange={e=>update({targetCustomData:{...r.targetCustomData,[f.name]:e.target.value}})}/>}</div>)}
  </>}
  {bod?<><label htmlFor={id+'-start'}>Mulai BOD (WIB)</label><input id={id+'-start'} type="datetime-local" required value={local(r.bodStartAt)} onChange={e=>update({bodStartAt:e.target.value?e.target.value+'+07:00':''})}/>
  <label htmlFor={id+'-end'}>Selesai BOD (WIB)</label><input id={id+'-end'} type="datetime-local" required value={local(r.bodEndAt)} onChange={e=>update({bodEndAt:e.target.value?e.target.value+'+07:00':''})}/>

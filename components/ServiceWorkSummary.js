@@ -1,4 +1,4 @@
-import {isDarkFiber,readPairCount} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,readPairCount} from '@/lib/services/productUnits';
 import { serviceWorkResolveMessage,snapshotCapacity } from '@/lib/tickets/serviceWorkView';
 
 export default function ServiceWorkSummary({ ticket }) {
@@ -6,7 +6,7 @@ export default function ServiceWorkSummary({ ticket }) {
   if (ticket.workType !== 'ServiceWork' || !change) return null;
   const rows = [
     ['Produk / layanan', change.before?.templateName, change.after?.templateName],
-    isDarkFiber({name:change.before?.templateName})||isDarkFiber({name:change.after?.templateName})?['Kapasitas',snapshotCapacity(change.before),snapshotCapacity(change.after)]:['Kapasitas (Mbps)', change.before?.bandwidthMbps, change.after?.bandwidthMbps],
+    isDarkFiber({name:change.before?.templateName})||isDarkFiber({name:change.after?.templateName})?['Kapasitas',snapshotCapacity(change.before),snapshotCapacity(change.after)]:isColocation({name:change.before?.templateName})||isColocation({name:change.after?.templateName})?['Space',snapshotCapacity(change.before),snapshotCapacity(change.after)]:['Kapasitas (Mbps)', change.before?.bandwidthMbps, change.after?.bandwidthMbps],
     ['Status layanan', change.before?.status, change.after?.status],
   ];
   const changedKeys = Object.keys(change.after?.customData || {}).filter(key =>

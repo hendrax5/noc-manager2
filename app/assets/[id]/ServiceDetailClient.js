@@ -1,7 +1,7 @@
 'use client';
 import CapacityInput from '@/components/CapacityInput';
 import {isBandwidthField,isPlaceholderField} from '@/lib/services/fields';
-import {isDarkFiber,isPairField,readPairCount} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isPairField,isSpaceField,readPairCount,readSpaceU} from '@/lib/services/productUnits';
 
 
 import { useState, useEffect } from 'react';
@@ -410,10 +410,10 @@ export default function ServiceDetailClient({ service, session }) {
             <div className="bg-white-card scale-in ui-static-239a0228f6" >
               {service.customData && Object.keys(service.customData).length > 0 ? (
                 <div className="ui-static-af81cc4264" style={{display: 'flex', flexDirection: 'column'}}>
-                   {Object.entries(service.customData).filter(([key])=>!isDarkFiber(service.template)||!isBandwidthField(key)).map(([key, val]) => (
+                   {Object.entries(service.customData).filter(([key])=>(!isDarkFiber(service.template)&&!isColocation(service.template))||!isBandwidthField(key)).filter(([key])=>!(isColocation(service.template)&&key==='spaceU'&&Object.hasOwn(service.customData,'Colocation'))).map(([key, val]) => (
                       <div key={key}>
-                         <div className="ui-static-ecd350dcb3" style={{textTransform: 'uppercase'}}>{isPairField(key)?'Jumlah pair':key}</div>
-                         <div className="ui-static-1d732f7131" >{isDarkFiber(service.template)&&isPairField(key)?val+' pair':val || '-'}</div>
+                         <div className="ui-static-ecd350dcb3" style={{textTransform: 'uppercase'}}>{isPairField(key)?'Jumlah pair':isColocation(service.template)&&(key==='spaceU'||isSpaceField(key))?'Space (U)':key}</div>
+                         <div className="ui-static-1d732f7131" >{isDarkFiber(service.template)&&isPairField(key)?val+' pair':isColocation(service.template)&&(key==='spaceU'||isSpaceField(key))&&val?val+' U':val || '-'}</div>
                       </div>
                    ))}
                 </div>
@@ -724,15 +724,15 @@ export default function ServiceDetailClient({ service, session }) {
                </div>
 
                <div className="ui-static-3e8220669e" >
-                 <CapacityInput id="edit-service-capacity" unit={isDarkFiber(service.template)?'pair':'Gbps'} value={isDarkFiber(service.template)?editData.customData.pairCount??readPairCount(service)??1:(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))==null?'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))/1000} onChange={e=>setEditData({...editData,customData:{...editData.customData,...(isDarkFiber(service.template)?{pairCount:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?null:Number(e.target.value)*1000})}})}/>
+                 <CapacityInput id="edit-service-capacity" label={isColocation(service.template)?'Space':'Kapasitas'} unit={isDarkFiber(service.template)?'pair':isColocation(service.template)?'U':'Gbps'} min={isColocation(service.template)?1:undefined} value={isDarkFiber(service.template)?editData.customData.pairCount??readPairCount(service)??1:isColocation(service.template)?editData.customData.spaceU??editData.customData.Colocation??readSpaceU(service)??'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))==null?'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))/1000} onChange={e=>setEditData({...editData,customData:{...editData.customData,...(isDarkFiber(service.template)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(service.template)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?null:Number(e.target.value)*1000})}})}/>
 
-                 <small>Isi kapasitas saat ini sebelum membuat tiket Upgrade/Downgrade jika data lama belum memiliki satuan yang jelas.</small>
+                 <small>{isColocation(service.template)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':'Isi kapasitas saat ini sebelum membuat tiket Upgrade/Downgrade jika data lama belum memiliki satuan yang jelas.'}</small>
                </div>
                {templateFields.length > 0 && (
                  <div className="ui-static-d6cf051c1a" >
                    <h4 className="ui-static-980d0fe234" >Technical Parameters</h4>
                    <div className="ui-static-af81cc4264" style={{display: 'flex', flexDirection: 'column'}}>
-                     {templateFields.filter(f=>!isPlaceholderField(f.name)&&!isPairField(f.name)&&(!isDarkFiber(service.template)||!isBandwidthField(f.name))).map((f, i) => (
+                     {templateFields.filter(f=>!isPlaceholderField(f.name)&&!isPairField(f.name)&&(!isDarkFiber(service.template)||!isBandwidthField(f.name))&&!(isColocation(service.template)&&isSpaceField(f.name))).map((f, i) => (
                        <div key={i}>
                          <label className="ui-static-5828b8b2e5" style={{display: 'block'}}>{f.name}</label>
                          <input 

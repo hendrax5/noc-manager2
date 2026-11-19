@@ -1,4 +1,4 @@
-import {darkFiberData} from '@/lib/services/productUnits';
+import {colocationData,darkFiberData} from '@/lib/services/productUnits';
 import {recordActivity} from '@/lib/activity/recordActivity';
 import {openPortDefaultData,validateOpenPortData} from '@/lib/services/productBandwidth';
 import { NextResponse } from 'next/server';
@@ -54,7 +54,7 @@ export async function POST(request) {
     if (!customer || customer.active === false) {
       return NextResponse.json({ error: 'Customer tidak ditemukan atau sudah diarsipkan.' }, { status: 400 });
     }
-    const bandwidthData=darkFiberData(template,openPortDefaultData(template,customData||{}));validateOpenPortData(template,bandwidthData);
+    const bandwidthData=colocationData(template,darkFiberData(template,openPortDefaultData(template,customData||{})));validateOpenPortData(template,bandwidthData);
     const service = await prisma.$transaction(async tx=>{
     await lockCircuitCodes(tx,[getServiceCid({cid,customData})]);
     const serviceCid=await checkServiceCid(tx,{cid,customData});

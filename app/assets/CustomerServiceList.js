@@ -1,5 +1,5 @@
 'use client';
-import { isDarkFiber, readPairCount } from '@/lib/services/productUnits';
+import { isColocation, isDarkFiber, readPairCount, readSpaceU } from '@/lib/services/productUnits';
 import Link from 'next/link';
 import { getServiceCid } from '@/lib/services/cid';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
@@ -35,9 +35,13 @@ export default function CustomerServiceList({ customer, services, canManage, onE
         ? readPairCount(service) === null
           ? 'Belum diisi'
           : readPairCount(service) + ' pair'
-        : bandwidth === null
-          ? 'Belum diisi'
-          : Number(bandwidth / 1000).toLocaleString('id-ID', { maximumFractionDigits: 9 }) + ' Gbps',
+        : isColocation(service.template)
+          ? readSpaceU(service) === null
+            ? 'Belum diisi'
+            : readSpaceU(service) + ' U'
+          : bandwidth === null
+            ? 'Belum diisi'
+            : Number(bandwidth / 1000).toLocaleString('id-ID', { maximumFractionDigits: 9 }) + ' Gbps',
       <span
         key="status"
         className={`${styles.status} ${
@@ -61,7 +65,9 @@ export default function CustomerServiceList({ customer, services, canManage, onE
       </div>,
     ];
   };
-  const labels = ['CID', 'Site', 'Perusahaan', 'Tipe layanan', 'Kapasitas', 'Status layanan', 'Tiket', 'Aksi'];
+  const hasColo = services.some((s) => isColocation(s.template));
+  const allColo = services.length > 0 && services.every((s) => isColocation(s.template));
+  const labels = ['CID', 'Site', 'Perusahaan', 'Tipe layanan', allColo ? 'Space' : hasColo ? 'Kapasitas / Space' : 'Kapasitas', 'Status layanan', 'Tiket', 'Aksi'];
   return (
     <>
       <div className={styles.desktopServices}>
