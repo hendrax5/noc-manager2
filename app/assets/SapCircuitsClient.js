@@ -4,6 +4,10 @@ import Link from 'next/link';
 import { formatCustomerId } from '@/lib/customers/identity';
 import { suggestCustomerForCircuitSource } from '@/lib/customers/duplicateDetection';
 import { getServiceCid } from '@/lib/services/cid';
+import { isColocation, isDarkFiber, readPairCount, readSpaceU } from '@/lib/services/productUnits';
+import { readServiceBandwidthMbps } from '@/lib/services/capacity';
+import { minimumBandwidthGbps } from '@/lib/services/productBandwidth';
+import CapacityInput from '@/components/CapacityInput';
 import AssetCombobox from './AssetCombobox';
 import styles from './sap-circuits.module.css';
 import ui from './assets-ui.module.css';
@@ -15,6 +19,25 @@ const labels = {
   linked: 'Sudah tertaut',
   conflict: 'Perlu diperiksa',
 };
+
+const gbpsLabel = (mbps) => (mbps == null || mbps === '' ? '' : Number((Number(mbps) / 1000).toFixed(9)));
+
+function capabilityPayload(capacity, template) {
+  const value = capacity === '' || capacity == null ? null : Number(capacity);
+  if (value === null || !Number.isFinite(value)) return {};
+  if (isDarkFiber(template)) return { pairCount: value };
+  if (isColocation(template)) return { spaceU: value };
+  return { bandwidthMbps: Math.round(value * 1e6) / 1e3 };
+}
+
+// Retyping the prefilled number must not count as an Inventory change.
+function capacityChanged(value, initial) {
+  if (String(value) === String(initial)) return false;
+  if (initial === '' || initial == null) return String(value) !== '';
+  const next = Number(value);
+  const current = Number(initial);
+  return !Number.isFinite(next) || !Number.isFinite(current) ? true : Math.abs(next - current) > 1e-9;
+}
 
 export default function SapCircuitsClient({
   customers = [],
@@ -38,9 +61,12 @@ export default function SapCircuitsClient({
   const [selected, setSelected] = useState(null);
   const [checkedCids, setCheckedCids] = useState([]);
   const [batchNames, setBatchNames] = useState({});
+  const [companies, setCompanies] = useState([]);
   const [batchDraft, setBatchDraft] = useState({
     customerId: '',
     templateId: '',
+    company: '',
+    capacity: '',
     status: 'Pending',
     confirmReview: false,
   });
@@ -59,6 +85,19 @@ export default function SapCircuitsClient({
 
   const mappingRef = useRef(null);
   const dialogRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/companies?service=1')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (alive && Array.isArray(body?.options) && body.options.length) setCompanies(body.options);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     setStatus(initialStatus);
@@ -93,9 +132,6 @@ export default function SapCircuitsClient({
     }
   }
 
-  const target = services.find((service) => String(service.id) === String(draft.existingServiceId));
-  const differentCid = !!(target && getServiceCid(target) && getServiceCid(target).toUpperCase() !== selected?.cid);
-
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -119,6 +155,10 @@ export default function SapCircuitsClient({
     return () => controller.abort();
   }, [q, page, status, family, reload, onSummaryLoaded]);
 
+  useEffect(() => {
+    setCheckedCids([]);
+  }, [q, page, status, family, reload]);
+
   const itemsByCid = useMemo(() => new Map((data?.items || []).map((item) => [item.cid, item])), [data]);
   const checkedRows = useMemo(
     () => checkedCids.map((cid) => itemsByCid.get(cid)).filter(Boolean),
@@ -130,12 +170,32 @@ export default function SapCircuitsClient({
   );
 
   const isBatchMode = layout === 'split' && checkedRows.length >= 2;
-  const activeSingleRow =
-    layout === 'split'
-      ? checkedRows.length === 1
-        ? checkedRows[0]
-        : selected
-      : selected;
+  const activeSingleRow = layout === 'split' ? (checkedRows.length === 1 ? checkedRows[0] : selected) : selected;
+
+  const target = services.find((service) => String(service.id) === String(draft.existingServiceId));
+  const differentCid = !!(target && getServiceCid(target) && getServiceCid(target).toUpperCase() !== activeSingleRow?.cid);
+  const selectedTemplate = templates.find((template) => template.id === Number(draft.templateId));
+  const creatingService = draft.existingServiceId === 'new';
+  const activeTemplate = creatingService ? selectedTemplate : target?.template;
+  const fiber = isDarkFiber(activeTemplate);
+  const colo = isColocation(activeTemplate);
+
+  const fallbackCompany =
+    target?.company && !companies.some((option) => option.value === target.company)
+      ? [{ value: target.company, label: target.company }]
+      : [];
+  const configuredCompanies = [...fallbackCompany, ...companies.map((option) => ({ value: option.value, label: option.label }))];
+  const companyOptions = configuredCompanies.length
+    ? configuredCompanies
+    : [
+        { value: 'ION', label: 'ION' },
+        { value: 'SDC', label: 'SDC' },
+      ];
+  const defaultCompany = companies[0]?.value || 'ION';
+
+  const batchTemplate = templates.find((template) => template.id === Number(batchDraft.templateId));
+  const batchFiber = isDarkFiber(batchTemplate);
+  const batchColo = isColocation(batchTemplate);
 
   const singleSuggestions = useMemo(
     () =>
@@ -152,20 +212,100 @@ export default function SapCircuitsClient({
   }, [isBatchMode, checkedRows, customers]);
 
   function openRowForMapping(row) {
+    const suggestion = row.customerSuggestion || {};
+    const matchedCustomerId = suggestion.status === 'matched' && suggestion.customerId ? Number(suggestion.customerId) : '';
+    const proposedName = suggestion.status === 'new' ? String(suggestion.proposedName || '') : '';
     setSelected(row);
     setDraft({
       name: (row.sourceName || row.cid).slice(0, 500),
-      customerId: '',
+      customerId: matchedCustomerId,
       confirmAlias: false,
       confirmReview: false,
+      confirmConflict: false,
       templateId: '',
       status: 'Pending',
       existingServiceId: '',
+      company: matchedCustomerId ? '' : row.companySuggestion || '',
+      companySuggestion: row.companySuggestion || '',
+      capacity: '',
+      companyInitial: '',
+      capacityInitial: '',
     });
     setShowInlineCustomer(false);
+    setInlineCustomer({ name: proposedName, contactEmail: '', contactPhone: '' });
     setInlineError('');
     setError('');
     setNotice('');
+  }
+
+  function chooseCustomer(value) {
+    setDraft((current) => ({
+      ...current,
+      customerId: value ? Number(value) : '',
+      existingServiceId: '',
+      confirmAlias: false,
+      company: current.companySuggestion || '',
+      capacity: '',
+      companyInitial: '',
+      capacityInitial: '',
+    }));
+  }
+
+  function chooseService(value) {
+    if (value === 'new') {
+      setDraft((current) => ({
+        ...current,
+        existingServiceId: 'new',
+        confirmAlias: false,
+        templateId: '',
+        status: 'Pending',
+        company: current.company || current.companySuggestion || defaultCompany,
+        capacity: '',
+        companyInitial: '',
+        capacityInitial: '',
+      }));
+      return;
+    }
+    const service = services.find((row) => String(row.id) === String(value));
+    const capacity = service
+      ? isDarkFiber(service.template)
+        ? readPairCount(service) ?? ''
+        : isColocation(service.template)
+          ? readSpaceU(service) ?? ''
+          : gbpsLabel(readServiceBandwidthMbps(service))
+      : '';
+    setDraft((current) => ({
+      ...current,
+      existingServiceId: value ? String(value) : '',
+      confirmAlias: false,
+      company: service?.company || '',
+      capacity,
+      companyInitial: service?.company || '',
+      capacityInitial: capacity,
+      templateId: '',
+      status: service?.status || 'Pending',
+    }));
+  }
+
+  function chooseTemplate(value) {
+    const template = templates.find((item) => String(item.id) === String(value));
+    const capacity = !template ? '' : isDarkFiber(template) ? 1 : isColocation(template) ? '' : minimumBandwidthGbps(template) === 10 ? 10 : '';
+    setDraft((current) => ({
+      ...current,
+      templateId: value ? Number(value) : '',
+      capacity,
+    }));
+  }
+
+  function chooseBatchTemplate(value) {
+    const template = templates.find((item) => String(item.id) === String(value));
+    const capacity = !template ? '' : isDarkFiber(template) ? 1 : isColocation(template) ? '' : minimumBandwidthGbps(template) === 10 ? 10 : '';
+    setBatchDraft((current) => ({
+      ...current,
+      templateId: value ? Number(value) : '',
+      company: current.company || defaultCompany,
+      capacity,
+    }));
   }
 
   function toggleRowChecked(row, checked) {
@@ -206,8 +346,14 @@ export default function SapCircuitsClient({
 
   async function saveInlineCustomer(event) {
     event.preventDefault();
-    if (!inlineCustomer.name.trim()) {
+    const name = inlineCustomer.name.trim();
+    const email = inlineCustomer.contactEmail.trim();
+    if (!name) {
       setInlineError('Nama customer wajib diisi.');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setInlineError('Format email customer tidak valid.');
       return;
     }
     setInlinePending(true);
@@ -216,7 +362,11 @@ export default function SapCircuitsClient({
       const response = await fetch('/api/assets/customers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(inlineCustomer),
+        body: JSON.stringify({
+          name,
+          contactEmail: email,
+          contactPhone: inlineCustomer.contactPhone.trim(),
+        }),
       });
       const created = await response.json();
       if (!response.ok) throw new Error(created.error || 'Customer gagal didaftarkan.');
@@ -224,8 +374,18 @@ export default function SapCircuitsClient({
       if (isBatchMode) {
         setBatchDraft((b) => ({ ...b, customerId: created.id }));
       } else {
-        setDraft((d) => ({ ...d, customerId: created.id, existingServiceId: '', confirmAlias: false }));
+        setDraft((d) => ({
+          ...d,
+          customerId: created.id,
+          existingServiceId: '',
+          confirmAlias: false,
+          company: d.companySuggestion || '',
+          capacity: '',
+          companyInitial: '',
+          capacityInitial: '',
+        }));
       }
+      setNotice(`Customer ${created.name || name} ditambahkan dan dipilih.`);
       setInlineCustomer({ name: '', contactEmail: '', contactPhone: '' });
       setShowInlineCustomer(false);
     } catch (e) {
@@ -239,33 +399,56 @@ export default function SapCircuitsClient({
     event.preventDefault();
     const row = activeSingleRow;
     if (!row) return;
-    if (
-      !row.serviceId &&
-      (!draft.customerId || !draft.existingServiceId || (draft.existingServiceId === 'new' && !draft.templateId))
-    ) {
-      setError('Pilih customer dan layanan dari daftar terlebih dahulu.');
-      return;
+    const isNewService = draft.existingServiceId === 'new';
+    if (!row.serviceId) {
+      if (!draft.customerId) {
+        setError('Pilih customer terdaftar atau tambah customer baru terlebih dahulu.');
+        return;
+      }
+      if (isNewService && (!draft.templateId || !String(draft.name || '').trim())) {
+        setError('Lengkapi produk dan nama layanan baru.');
+        return;
+      }
+      if (isNewService && draft.capacity === '') {
+        setError(colo ? 'Isi space rack (U) layanan baru.' : 'Isi kapasitas layanan baru.');
+        return;
+      }
+      if (!isNewService && !draft.existingServiceId) {
+        setError('Pilih layanan milik customer dari daftar.');
+        return;
+      }
     }
     setPending(true);
     setError('');
     setNotice('');
     try {
+      const payload = {
+        cid: row.cid,
+        confirmReview: !!draft.confirmReview,
+        confirmConflict: !!draft.confirmConflict,
+      };
+      if (!row.serviceId) {
+        payload.customerId = Number(draft.customerId);
+        if (isNewService) {
+          payload.templateId = draft.templateId;
+          payload.name = String(draft.name).trim();
+          payload.status = draft.status;
+          if (draft.company) payload.company = draft.company;
+          Object.assign(payload, capabilityPayload(draft.capacity, activeTemplate));
+        } else {
+          payload.existingServiceId = draft.existingServiceId;
+          payload.confirmAlias = !!draft.confirmAlias;
+          // Only send capacity/company that the operator actually changed, so linking alone never rewrites Inventory.
+          if (draft.company && draft.company !== draft.companyInitial) payload.company = draft.company;
+          if (capacityChanged(draft.capacity, draft.capacityInitial)) {
+            Object.assign(payload, capabilityPayload(draft.capacity, activeTemplate));
+          }
+        }
+      }
       const response = await fetch('/api/assets/circuit-candidates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cid: row.cid,
-          confirmReview: draft.confirmReview,
-          ...(row.serviceId
-            ? {}
-            : draft.existingServiceId === 'new'
-              ? { ...draft, existingServiceId: undefined }
-              : {
-                  customerId: draft.customerId,
-                  existingServiceId: draft.existingServiceId,
-                  confirmAlias: draft.confirmAlias,
-                }),
-        }),
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'CID gagal disimpan.');
@@ -285,9 +468,15 @@ export default function SapCircuitsClient({
   async function saveBatch(event) {
     event.preventDefault();
     const needsNewService = checkedRows.some((r) => !r.serviceId);
-    if (needsNewService && (!batchDraft.customerId || !batchDraft.templateId)) {
-      setError('Pilih customer dan produk layanan terlebih dahulu untuk CID baru.');
-      return;
+    if (needsNewService) {
+      if (!batchDraft.customerId || !batchDraft.templateId) {
+        setError('Pilih customer dan produk layanan terlebih dahulu untuk CID baru.');
+        return;
+      }
+      if (batchDraft.capacity === '') {
+        setError(batchColo ? 'Isi space rack (U) layanan baru.' : 'Isi kapasitas layanan baru.');
+        return;
+      }
     }
     setPending(true);
     setError('');
@@ -300,6 +489,8 @@ export default function SapCircuitsClient({
           customerId: batchDraft.customerId || undefined,
           templateId: batchDraft.templateId || undefined,
           status: batchDraft.status,
+          company: batchDraft.company || undefined,
+          ...capabilityPayload(batchDraft.capacity, batchTemplate),
           confirmReview: batchDraft.confirmReview,
           items: checkedRows.map((row) => ({
             cid: row.cid,
@@ -339,7 +530,7 @@ export default function SapCircuitsClient({
           className={cleanup.compactAction}
           onClick={() => {
             setInlineCustomer({
-              name: suggestedDefaultName.split(/\s*[-–|\/]\s*/)[0]?.trim() || '',
+              name: suggestedDefaultName.split(/\s*[-–|/]\s*/)[0]?.trim() || '',
               contactEmail: '',
               contactPhone: '',
             });
@@ -449,25 +640,37 @@ export default function SapCircuitsClient({
         )}
 
         <p>CID sudah terisi dari Subject tiket. Yang dipilih di bawah adalah customer pemilik dan layanan circuit ini.</p>
+        {row.customerSuggestion?.status === 'matched' && (
+          <p className={styles.suggestion}>
+            Saran dari nama tiket:{' '}
+            <strong>
+              {formatCustomerId({ id: row.customerSuggestion.customerId })} — {row.customerSuggestion.customerName}
+            </strong>
+            . Periksa sebelum menyimpan.
+          </p>
+        )}
+        {row.customerSuggestion?.status === 'new' && (
+          <p className={styles.suggestion}>
+            Belum ada customer yang cocok. Usul nama baru: <strong>{row.customerSuggestion.proposedName}</strong>. Simpan customer atau pilih yang sudah terdaftar.
+          </p>
+        )}
+        {row.companySuggestion && (
+          <p className={styles.suggestion}>
+            Saran perusahaan layanan dari tiket: <strong>{row.companySuggestion}</strong>.
+          </p>
+        )}
         <p>{row.ticketCount} tiket sumber akan ditautkan tanpa mengubah status atau poin tiket.</p>
 
         {!row.serviceId && singleSuggestions.length > 0 && (
           <div className={cleanup.suggestBox}>
-            <small>Saran customer berdasar nama sumber tiket (wajib klik untuk memilih):</small>
+            <small>Saran customer berdasar nama sumber tiket (klik untuk memilih):</small>
             <div className={cleanup.suggestChips}>
               {singleSuggestions.map((s) => (
                 <button
                   key={s.customerId}
                   type="button"
                   className={cleanup.suggestChip}
-                  onClick={() =>
-                    setDraft((d) => ({
-                      ...d,
-                      customerId: s.customerId,
-                      existingServiceId: '',
-                      confirmAlias: false,
-                    }))
-                  }
+                  onClick={() => chooseCustomer(s.customerId)}
                 >
                   Pilih: {s.name}
                   {s.matchedViaAlias ? ` (via alias ${s.matchedViaAlias})` : ''}
@@ -477,7 +680,7 @@ export default function SapCircuitsClient({
           </div>
         )}
 
-        <fieldset disabled={pending}>
+        <fieldset disabled={pending || inlinePending}>
           {!row.serviceId && (
             <div className={ui.fields}>
               <AssetCombobox
@@ -486,14 +689,7 @@ export default function SapCircuitsClient({
                 value={draft.customerId}
                 options={customerOptions}
                 placeholder="Cari nama atau Customer ID"
-                onChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    customerId: value ? Number(value) : '',
-                    existingServiceId: '',
-                    confirmAlias: false,
-                  })
-                }
+                onChange={chooseCustomer}
               />
               <AssetCombobox
                 label="Layanan milik customer *"
@@ -509,16 +705,16 @@ export default function SapCircuitsClient({
                     })),
                   { value: 'new', label: 'Buat layanan baru untuk CID ini' },
                 ]}
-                onChange={(value) => setDraft({ ...draft, existingServiceId: value, confirmAlias: false })}
+                onChange={chooseService}
               />
-              {draft.existingServiceId === 'new' && (
+              {creatingService && (
                 <>
                   <AssetCombobox
                     label="Produk/Layanan *"
                     required
                     value={draft.templateId}
                     options={activeTemplateOptions}
-                    onChange={(value) => setDraft({ ...draft, templateId: value ? Number(value) : '' })}
+                    onChange={chooseTemplate}
                   />
                   <label>
                     Nama layanan *
@@ -529,6 +725,23 @@ export default function SapCircuitsClient({
                       onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                     />
                   </label>
+                  <AssetCombobox
+                    label="Perusahaan layanan *"
+                    required
+                    value={draft.company}
+                    options={companyOptions}
+                    placeholder="Pilih perusahaan layanan"
+                    onChange={(value) => setDraft({ ...draft, company: value })}
+                  />
+                  <CapacityInput
+                    id="mapping-new-capacity"
+                    label={colo ? 'Space' : 'Kapasitas'}
+                    unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
+                    min={fiber || colo ? 1 : minimumBandwidthGbps(selectedTemplate)}
+                    required
+                    value={draft.capacity}
+                    onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
+                  />
                   <AssetCombobox
                     label="Status layanan"
                     value={draft.status}
@@ -543,7 +756,27 @@ export default function SapCircuitsClient({
                 </>
               )}
               {draft.existingServiceId && draft.existingServiceId !== 'new' && (
-                <p>Nama, tipe, kapasitas dan status layanan yang dipilih tetap digunakan. CID akan ditautkan ke layanan ini.</p>
+                <>
+                  <p>
+                    Produk: {target?.template?.name || '—'} · Status: {target?.status || '—'}. Kapasitas dan perusahaan di bawah hanya ditulis bila diubah; kosong berarti tidak diubah.
+                  </p>
+                  <AssetCombobox
+                    label="Perusahaan layanan"
+                    value={draft.company}
+                    options={companyOptions}
+                    placeholder={target?.company ? 'Pilih perusahaan layanan' : 'Belum dipetakan — pilih perusahaan'}
+                    onChange={(value) => setDraft({ ...draft, company: value })}
+                  />
+                  <CapacityInput
+                    id="mapping-existing-capacity"
+                    label={fiber ? 'Kapasitas (pair)' : colo ? 'Space (U)' : 'Kapasitas (Gbps)'}
+                    unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
+                    min={fiber || colo ? 1 : 0}
+                    value={draft.capacity}
+                    onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
+                  />
+                  <small>Perubahan kapasitas/perusahaan layanan existing disimpan ke Inventory saat penautan.</small>
+                </>
               )}
             </div>
           )}
@@ -573,7 +806,11 @@ export default function SapCircuitsClient({
                   Kelola produk
                 </button>
               </p>
-              {renderInlineCustomerCreator(row.sourceName || '')}
+              {renderInlineCustomerCreator(
+                row.customerSuggestion?.status === 'new' && row.customerSuggestion?.proposedName
+                  ? row.customerSuggestion.proposedName
+                  : row.sourceName || '',
+              )}
             </div>
           )}
 
@@ -586,6 +823,19 @@ export default function SapCircuitsClient({
                 onChange={(e) => setDraft({ ...draft, confirmReview: e.target.checked })}
               />
               <span>Saya sudah memeriksa sumber dan mengonfirmasi tiket ini adalah pekerjaan layanan.</span>
+            </label>
+          )}
+          {row.status === 'conflict' && (
+            <label className={cleanup.checkboxRow}>
+              <input
+                type="checkbox"
+                required
+                checked={!!draft.confirmConflict}
+                onChange={(e) => setDraft({ ...draft, confirmConflict: e.target.checked })}
+              />
+              <span>
+                Saya sudah memeriksa: walaupun nama/site pada tiket sumber berbeda, kode {row.cid} milik customer yang sama dan boleh ditautkan.
+              </span>
             </label>
           )}
           {differentCid && (
@@ -673,7 +923,7 @@ export default function SapCircuitsClient({
           </div>
         )}
 
-        <fieldset disabled={pending}>
+        <fieldset disabled={pending || inlinePending}>
           {needsNewService ? (
             <div className={cleanup.dialogStack}>
               <AssetCombobox
@@ -690,7 +940,24 @@ export default function SapCircuitsClient({
                 required
                 value={batchDraft.templateId}
                 options={activeTemplateOptions}
-                onChange={(val) => setBatchDraft((b) => ({ ...b, templateId: val ? Number(val) : '' }))}
+                onChange={chooseBatchTemplate}
+              />
+              <AssetCombobox
+                label="Perusahaan layanan *"
+                required
+                value={batchDraft.company}
+                options={companyOptions}
+                placeholder="Pilih perusahaan layanan"
+                onChange={(val) => setBatchDraft((b) => ({ ...b, company: val }))}
+              />
+              <CapacityInput
+                id="batch-capacity"
+                label={batchColo ? 'Space' : 'Kapasitas'}
+                unit={batchFiber ? 'pair' : batchColo ? 'U' : 'Gbps'}
+                min={batchFiber || batchColo ? 1 : minimumBandwidthGbps(batchTemplate)}
+                required
+                value={batchDraft.capacity}
+                onChange={(e) => setBatchDraft((b) => ({ ...b, capacity: e.target.value }))}
               />
               <AssetCombobox
                 label="Status awal layanan"
@@ -769,12 +1036,12 @@ export default function SapCircuitsClient({
         }}
       >
         <label>
-          Cari CID atau nama pada tiket
+          Cari CID, nomor tiket, atau nama
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Contoh: SAP-C-1243-0003"
+            placeholder="Contoh: SAP-C-1243-0003 atau HSK-N4VW-BS8S"
           />
         </label>
         <AssetCombobox
@@ -849,6 +1116,7 @@ export default function SapCircuitsClient({
                 <tr>
                   {layout === 'split' && <th scope="col">Pilih</th>}
                   <th scope="col">CID</th>
+                  <th scope="col">Customer (saran)</th>
                   <th scope="col">Nama pada tiket sumber</th>
                   <th scope="col">Tiket</th>
                   <th scope="col">Status</th>
@@ -876,6 +1144,24 @@ export default function SapCircuitsClient({
                       )}
                       <th scope="row">{row.cid}</th>
                       <td>
+                        {row.customerSuggestion?.status === 'matched' ? (
+                          <>
+                            <strong>{formatCustomerId({ id: row.customerSuggestion.customerId })}</strong>
+                            <small style={{ display: 'block' }}>{row.customerSuggestion.customerName}</small>
+                          </>
+                        ) : row.customerSuggestion?.status === 'new' ? (
+                          <>
+                            <span>Belum ada customer</span>
+                            <small style={{ display: 'block' }}>Usul nama: {row.customerSuggestion.proposedName}</small>
+                          </>
+                        ) : (
+                          <span>Pilih manual</span>
+                        )}
+                        {row.companySuggestion && (
+                          <small style={{ display: 'block' }}>Perusahaan: {row.companySuggestion}</small>
+                        )}
+                      </td>
+                      <td>
                         {row.sourceName || 'Belum tersedia'}
                         {row.sourceNames.length > 1 && (
                           <details>
@@ -888,6 +1174,12 @@ export default function SapCircuitsClient({
                       </td>
                       <td>
                         {row.ticketCount}
+                        {row.tickets?.[0] && (
+                          <>
+                            {' '}
+                            · <Link href={`/tickets/${row.tickets[0].id}`}>{row.tickets[0].trackingId}</Link>
+                          </>
+                        )}
                         <details>
                           <summary>Lihat sumber</summary>
                           {row.tickets.map((ticket) => (
@@ -909,7 +1201,7 @@ export default function SapCircuitsClient({
                       </td>
                       <td>
                         {row.serviceId && <Link href={`/assets/${row.serviceId}`}>Buka Asset</Link>}
-                        {isEligible && (
+                        {row.status !== 'linked' && (
                           <button
                             type="button"
                             disabled={pending}
@@ -918,11 +1210,15 @@ export default function SapCircuitsClient({
                               openRowForMapping(row);
                             }}
                           >
-                            {row.serviceId ? 'Tautkan tiket' : 'Tautkan customer & layanan'}
+                            {row.status === 'conflict'
+                              ? 'Tautkan dengan konfirmasi'
+                              : row.serviceId
+                                ? 'Tautkan tiket'
+                                : 'Tautkan customer & layanan'}
                           </button>
                         )}
                         {row.status === 'conflict' && (
-                          <span>Periksa CID duplikat atau tautan pada tiket sumber.</span>
+                          <span>Nama/site pada tiket sumber berbeda. Buka konfirmasi bila kode ini memang milik customer yang sama.</span>
                         )}
                       </td>
                     </tr>
@@ -932,7 +1228,9 @@ export default function SapCircuitsClient({
             </table>
           </div>
           {data && !data.items.length && (
-            <p>Tidak ada kode layanan yang cocok. Subject Trouble dan teks bebas tidak menjadi sumber CID baru.</p>
+            <p>
+              Tidak ada kode layanan yang cocok. Pencarian mencakup CID, nomor tiket sumber, dan nama pada tiket. Subject Trouble dan teks bebas tidak menjadi sumber CID baru.
+            </p>
           )}
           {data && (
             <div className={styles.pagination}>

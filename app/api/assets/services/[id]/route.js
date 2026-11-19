@@ -4,6 +4,7 @@ import { authOptions } from '../../../auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 import { CidValidationError } from '@/lib/services/cid';
 import { updateServiceRecord } from '@/lib/services/updateService';
+import { normalizeCompanyAsync } from '@/lib/companies/server';
 
 export async function GET(request, { params }) {
   try {
@@ -55,8 +56,16 @@ export async function PATCH(request, { params }) {
     const body = await request.json();
 
     const serviceId = parseInt(resolveParams.id);
+    let nextBody = body;
+    if (body.company !== undefined) {
+      try {
+        nextBody = { ...body, company: await normalizeCompanyAsync(body.company) };
+      } catch (companyError) {
+        throw new CidValidationError(companyError.message, 400);
+      }
+    }
     const service = await prisma.$transaction(
-      (tx) => updateServiceRecord(tx, serviceId, body, Number(session.user.id)),
+      (tx) => updateServiceRecord(tx, serviceId, nextBody, Number(session.user.id)),
       { timeout: 30000 },
     );
 

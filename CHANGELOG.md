@@ -10,6 +10,241 @@ where practical. The rules for adding entries live in
 
 ## [Unreleased]
 
+## [3.21.0] - 2026-10-31
+
+### Added
+
+- **Aktivasi CID Pending mengikuti RFS, bukan Resolve.** Registrasi Instalasi Baru/CID baru Data Center menyimpan target aktivasi (`Service.plannedActiveAt` = RFS pukul 00:00 WIB). Sweep baru `POST /api/internal/rfs-activation/run` (header `x-cron-secret`, idempoten, audit `service.activated_at_rfs`) dijalankan `scripts/schedule_cron.js` tiap jam dan sesaat setelah tiket registrasi dibuat/diubah/di-Resolve, sehingga layanan menjadi `Active` tanpa ada tiket yang berubah status sendiri. Layanan Pending lama tanpa target tidak ikut aktif.
+- **Panel "RFS terlewat, tiket belum ditutup" di dashboard.** Menampilkan tiket ServiceWork yang RFS-nya lewat tetapi belum di-Resolve beserta keterlambatan dan PIC; hanya laporan, tidak mengubah status.
+- **Dialog bukti penyelesaian saat Resolve.** Detail tiket meminta tanggal selesai aktual, bukti penyelesaian (link BA/EWO, foto, atau catatan), dan konfirmasi eksplisit sebelum mengirim `completion`.
+
+### Changed
+
+- **RFS menjadi tanggal target, bukan penghalang Resolve.** Guard "RFS belum tiba" dihapus; pekerjaan dapat ditutup kapan pun dengan bukti, dan ketepatan terhadap RFS tetap diukur laporan.
+- **Resolve ServiceWork (selain BOD) wajib bukti penyelesaian.** Server memvalidasi konfirmasi, tanggal selesai (tidak di masa depan, WIB), dan bukti 1–4000 karakter; snapshot menyimpan `serviceChange.completion` (aktor + waktu) dan riwayat tiket mencatatnya. Resolve berulang/reopen tidak meminta bukti lagi.
+- **Perubahan RFS pada tiket menyinkronkan target aktivasi**, dan menghapus tiket sebelum Resolve mengosongkan target agar layanan Pending tidak aktif sendiri. Bila sweep sudah mengaktifkan sebelum Resolve, Resolve tidak menganggapnya konflik dan tidak menurunkan status.
+
+## [3.20.4] - 2026-10-29
+
+### Fixed
+
+- **Konflik site yang sudah dikonfirmasi tidak lagi menetap sebagai konflik.** Setelah operator mengonfirmasi kode yang sama muncul pada nama/site berbeda dan **semua tiket sumber sudah tertaut** ke satu layanan, baris Penautan CID kembali berstatus **Sudah tertaut** (bukan konflik), sehingga antrean konflik mencerminkan pekerjaan yang benar-benar belum selesai. Konflik dengan sumber yang baru sebagian tertaut atau kode dimiliki lebih dari satu layanan tetap berstatus konflik.
+
+## [3.20.3] - 2026-10-29
+
+### Fixed
+
+- **Nama customer dengan akhiran partnership tidak lagi diusulkan sebagai customer baru.** Kata umum `ION`/`PARTNERSHIP` pada nama tiket (mis. `PT INDO TELEMEDIA SOLUSI (ION PARTNERSHIP) Site …`) tidak lagi memecah pencocokan, sehingga baris tersebut tetap mengarah ke **PT INDO TELEMEDIA SOLUSI (ION PARTNERSHIP)** dan tidak muncul sebagai usulan customer baru pada baris konflik.
+
+## [3.20.2] - 2026-10-29
+
+### Fixed
+
+- **Alias brand dicek dari Subject asli.** Nama brand di alias kini dikenali walau muncul di tengah/catatan Subject (`PT INDOTEL-MUHAMMAD SAIFUL ANAM`, `INDO TELEMEDIA SOLUSI, PT (INDOTEL) -…`, `PT VELO-PT PAKET EXPRESS …`), sehingga seluruh baris brand tersebut konsisten menuju **PT INDO TELEMEDIA SOLUSI (ION PARTNERSHIP)** / **PT NetToCyber Indonesia**, bukan terpecah menjadi usulan customer baru.
+
+## [3.20.1] - 2026-10-29
+
+### Fixed
+
+- **Nama brand dengan catatan customer setelah tanda hubung.** Subject seperti `PT INDOTEL- CV BUY COMP SITE GONILAN` kini dibaca sebagai brand `PT Indotel` saja, sehingga saran customer mengikuti alias **PT INDO TELEMEDIA SOLUSI (ION PARTNERSHIP)** dan tidak lagi salah jatuh ke customer catatan (`CV BUY COMP`).
+
+## [3.20.0] - 2026-10-29
+
+### Added
+
+- **Alias customer untuk nama brand lama.** Customer kini punya daftar **alias** (contoh: `INDOTEL`/`INTELMEDIA` → **PT INDO TELEMEDIA SOLUSI (ION PARTNERSHIP)**; `VELO`/`VELO NET` → **PT NetToCyber Indonesia**) yang dipakai lebih dulu saat Penautan CID menyarankan customer, sebelum pencocokan nama. Kolom `Customer.aliases` bersifat additif (`JSONB`, boleh null) sehingga image lama tetap aman. Koreksi data produksi: customer duplikat hasil batch (`PT Indotel`, `PT Indo Telemedia Solusi`, `PT Intelmedia`, `PT Intelmedia - M. SHOFA`, `PT Indotel - PT Naura Mustika Abadi`, `PT Nettocyber Indonesia`) dihapus karena belum punya layanan, `VELO` diganti nama menjadi `PT NetToCyber Indonesia`, dan alias dipasang pada kedua customer target.
+
+## [3.19.0] - 2026-10-29
+
+### Added
+
+- **Bulk tautkan tiket untuk baris “Asset tersedia”.** Baris CID yang sudah memiliki layanan di Inventory tetapi tiket sumbernya belum tertaut kini bisa dicentang dan ditautkan sekaligus lewat tombol **“Tautkan tiket terpilih ke Asset”** (maksimal 50 CID). Tidak membuat layanan baru/duplikat; hanya menautkan tiket ke layanan yang sudah ada. Pilihan campuran (belum tertaut + asset tersedia) ditolak dengan pesan agar memilih satu jenis; tiket lama yang perlu konfirmasi meminta konfirmasi sebelum dijalankan. Endpoint bulk kini menerima `action: "link"` selain mode pembuatan layanan.
+
+## [3.18.0] - 2026-10-29
+
+### Added
+
+- **Bulk penautan CID.** Tab **Penautan CID** kini punya checkbox per baris; pilih hingga **50 CID** berstatus belum tertaut lalu isi **customer, produk, kapasitas, perusahaan, dan status sekali** di satu dialog. Satu layanan dibuat per CID (nama layanan mengikuti nama sumber tiket) dan tiket sumber ditautkan tanpa mengubah status atau poin. Hasil per baris ditampilkan (berhasil/gagal) sehingga satu CID bermasalah tidak membatalkan sisanya. Baris **konflik** tetap harus ditangani satu per satu; tiket lama yang perlu konfirmasi wajib dicentang sebelum batch dijalankan. Endpoint: `POST /api/assets/circuit-candidates/bulk` (maksimal 50 CID, transaksi per CID).
+
+## [3.17.1] - 2026-10-29
+
+### Fixed
+
+- **Saran customer tidak lagi menyatukan dua perusahaan berbeda.** Pencocokan nama sekarang hanya menganggap sama bila nama perusahaan tercatat **utuh** di nama tiket, atau customer terdaftar hanya menambah kata pemasaran umum (`NUSANTARA`, `SOLUSI`, `MEDIA`, …). Contoh yang tidak lagi salah cocok: `PT Mega Data Akses` vs `PT Mega Data Net`, `PT Lintas Teknologi Solusindo` vs `PT Lintas Media Solusindo`, `PT Sarana Cipta Komunikasi` vs `PT Cipta Data Global` — semuanya kini muncul sebagai usulan customer baru, bukan terisi otomatis ke customer lain.
+
+## [3.17.0] - 2026-10-29
+
+### Added
+
+- **Saran customer & perusahaan di Penautan CID.** Tabel **Penautan CID** kini punya kolom **Customer (saran)** dan dialog **Tautkan customer & layanan** otomatis mengisi customer/perusahaan. Nama PT diekstrak dari nama tiket lama (mis. `PT JARINGAN TIANG INDONESIA GROUP-OFFICE KALIGELAN` → **PT Jaringan Tiang Indonesia Group**) lalu dicocokkan secara konservatif ke registry: bila yakin, **Customer ID** ditampilkan dan customer terisi otomatis; bila belum ada, nama PT **diusulkan** dan bisa dibuat satu klik tanpa menutup dialog. **Perusahaan layanan** (ION/SDC) disarankan dari field `company`/`Order Origin` tiket lama. Pencocokan tidak menyatukan dua perusahaan hanya karena kata kota/umum yang sama.
+
+## [3.16.0] - 2026-10-29
+
+### Added
+
+- **Cross Connect dan Instalasi Rack dapat mendaftarkan CID baru.** Jenis pekerjaan Data Center kini punya pilihan **Daftarkan layanan/CID baru** — pilih customer terdaftar atau tambah customer baru, lalu isi CID, site, produk, dan kapasitas pada form tiket yang sama. Layanan didaftarkan **Pending** dan diaktifkan otomatis saat tiket Resolve, sehingga instalasi rack atau cross connect baru tidak lagi terblokir karena CID belum ada di Inventory. Pekerjaan Data Center pada CID existing tetap memakai alur satu CID seperti sebelumnya.
+
+### Changed
+
+- **Penautan CID selesai dalam satu dialog.** Dialog **Tautkan customer & layanan** di Assets → Penautan CID kini dapat **menambah customer baru secara inline**, mengisi **perusahaan layanan** dan **kapasitas** saat membuat layanan baru, serta melengkapi/mengubah kapasitas dan perusahaan layanan existing yang dipilih — tanpa berpindah tab ke Customers, Produk, atau detail Asset. Menautkan CID saja tidak menulis ulang kapasitas/perusahaan; validasi produk (OPEN PORT minimal 10 Gbps, DARKFIBER pair), konfirmasi alias, dan guard BOD aktif tetap berlaku.
+
+### Fixed
+
+- **Detail pekerjaan Data Center bertahan saat tiket diedit.** Lokasi, endpoint, detail pekerjaan, dan detail teknis kini dimuat kembali ke form edit, tidak lagi kosong atau hilang ketika tiket Data Center diperbarui.
+
+## [3.15.0] - 2026-10-28
+
+### Changed
+
+- **Kapasitas 0 Mbps dianggap nilai sah.** Layanan yang kapasitasnya eksplisit 0 (termasuk hasil pembersihan data `bandwidthMbps: 0`) kini terbaca **0 Gbps**, bukan "belum diketahui": tampil di Portfolio dan halaman layanan, dan tiket **Upgrade/BOD** dapat dimulai dari 0 (arah Upgrade tetap harus menaikkan). Nilai negatif, teks, atau field tanpa satuan tetap dianggap belum diketahui.
+
+## [3.14.2] - 2026-10-28
+
+### Changed
+
+- **Editor produk layanan tanpa Extended Parameters.** Dialog Tambah/Edit produk di **Assets → Produk layanan** tidak lagi menampilkan section **Extended Parameters / + Add Field**; produk cukup memiliki nama. Kolom **Field tambahan** di daftar produk juga dihapus. Definisi field lama tetap tersimpan di database dan tetap tidak diminta di form layanan — kapasitas memakai kolom **Kapasitas** yang sudah ada.
+
+## [3.14.1] - 2026-10-28
+
+### Fixed
+
+- **Field produk yang tidak perlu di Assets.** Tab **Technical Parameters** pada detail layanan tidak lagi menampilkan field internal (`cidSource`, `bandwidthMbps`); kapasitas tampil sebagai baris **Kapasitas** (Gbps/pair) dan parameter produk asli tetap ditampilkan. **Edit Details** juga tidak lagi meminta input `Bandwidth` duplikat — kapasitas diisi lewat kolom Kapasitas yang sudah ada.
+
+## [3.14.0] - 2026-10-28
+
+### Added
+
+- **Saran & adopsi kapasitas dari riwayat tiket.** Form Pekerjaan Layanan menampilkan bandwidth existing hasil pembacaan riwayat tiket CID (konfigurasi perangkat, nama client, `Kapasitas Existing`, EWO) dengan tombol **Isi ke Inventory**, dan kapasitas tujuan Upgrade/Downgrade terisi otomatis dari teks EWO. Server juga mengadopsi kapasitas Inventory otomatis saat Upgrade/Downgrade/BOD dibuat bila bukti terbaru tidak ambigu; bukti yang bertentangan ditolak dengan daftar kandidat. Tersedia `scripts/backfill_capacity_hints.mjs` (dry-run/apply + CSV review) untuk backfill massal per customer, dengan audit `service.capacity_from_ticket` dan cap waktu asal tiket.
+
+## [3.13.1] - 2026-10-27
+
+### Added
+
+- **Preflight Google Drive read-only.** `GET /api/internal/drive-sync/check` menukar kredensial menjadi token lalu membaca metadata folder tujuan (tanpa menulis ke Drive), sehingga aktivasi bisa divalidasi sebelum lampiran pertama diunggah.
+- **Skrip operasi Drive.** `scripts/_deploy/_check-gdrive.sh` (status read-only: env, counter, preflight, error terakhir) dan `scripts/_deploy/_activate-gdrive.sh` (aktivasi satu perintah, idempotent, `--dry-run`, dan otomatis mengembalikan `.env` + container bila preflight gagal).
+
+## [3.13.0] - 2026-10-27
+
+### Added
+
+- **Arsip lampiran tiket ke Google Drive.** Lampiran tiket dan lampiran balasan diarsipkan otomatis ke Google Drive dalam satu folder per tiket, dengan link **Drive** di samping nama file pada halaman tiket. Mendukung service account (Shared Drive atau domain-wide delegation) dan OAuth refresh token; percobaan ulang otomatis lewat sweep 5 menit, plus endpoint backfill untuk arsip lama. Fitur dorman sampai env `GDRIVE_*` diisi — panduan lengkap di `docs/GOOGLE_DRIVE.md`.
+- **Migrasi aditif tabel `Attachment`** (`driveStatus`, `driveFileId`, `driveUrl`, `driveFolderId`, `driveSyncedAt`, `driveAttempts`, `driveError`). Jalankan `prisma/changes/20261027_drive_attachments.sql` sebelum mengganti image; lampiran lama ditandai `skipped` sehingga tidak ada backfill otomatis.
+
+## [3.12.2] - 2026-10-27
+
+### Fixed
+
+- **Impacted topology only for trouble tickets.** The “Network Topology (Impacted)” heading and the per-CID “pemulihan CID” checklist no longer appear on new-installation/service-work tickets. “(Impacted)” now applies to trouble tickets only, and the recovery count/checklist appears only on tickets that link more than one CID — the case that actually gates Resolve/Closed.
+- **Resolve guard names the RFS date.** Resolving a service-work ticket before its RFS/effective date now reports that date, for example “RFS 2026-11-01 belum tiba; tiket belum dapat di-Resolve.”, instead of the generic “tanggal efektif di masa depan”.
+
+## [3.12.1] - 2026-10-26
+
+### Fixed
+
+- **Company validation message.** An unknown company now returns HTTP 400 with the allowed list instead of a generic 500 on service create/edit.
+
+## [3.12.0] - 2026-10-26
+
+### Added
+
+- **Unified company master.** One structured company list in **Settings Ã¢â€ â€™ Branding** now feeds the Asset *Perusahaan layanan* dropdown, ticket/team filters, and evaluation placement. Each entry has a code, display name, operational group, aliases, active flag, and a "selectable in Asset" flag.
+- **`GET /api/companies`** so every dropdown reads the same source; new companies can be added from Settings without a deploy.
+
+### Changed
+
+- Service create/edit company validation now accepts any active company code or alias from the configured master (defaults: ION, SDC, INDOTEL, Alcen, CMD; *Sistercompany* stays ticket-filter only).
+- `companyNames` is derived from the active companies on save, keeping ticket filters and workflow policies compatible.
+
+## [3.11.1] - 2026-10-26
+
+### Fixed
+
+- **Confirmed mapping with a legacy code format.** A site-name conflict can now be confirmed when the row also carries the "Pekerjaan layanan teridentifikasi" reason (produced by a legacy-format code), instead of being rejected as an unrelated conflict.
+
+## [3.11.0] - 2026-10-26
+
+### Added
+
+- **Change a service product.** The Asset edit form now lets an operator switch the product/template (for example METRO-E ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ OPEN PORT). Capacity fields follow the new product automatically: OPEN PORT seeds the 10 Gbps minimum, DARKFIBER keeps a pair count, and an invalid switch is rejected with a clear message.
+
+## [3.10.2] - 2026-10-26
+
+### Fixed
+
+- **Downtime permission scope.** `edit_own_tickets` no longer allows editing downtime on someone else's ticket; broad rights (`edit_other_tickets`, `modify_tickets`, `manage_tickets`, `manage_sla`), the CS/Manager/Admin roles, and the ticket's PIC or creator still may edit it.
+
+## [3.10.1] - 2026-10-26
+
+### Added
+
+- **Downtime editing for the CS desk and the ticket PIC.** The outage badge now has an "Ubah waktu downtime" / "Catat downtime" action that edits only the downtime fields, without granting the broad ticket-edit permission. Admin, Manager, CS department, permission holders (`manage_sla`, `manage_tickets`, edit permissions), the assignee and the ticket creator may use it.
+
+### Fixed
+
+- The internal `serviceRecovery` value no longer appears in the ticket's "Attached Parameters" list.
+
+## [3.10.0] - 2026-10-26
+
+### Added
+
+- **Per-CID recovery checklist.** Tickets that affect several circuits show a "CID pulih" checklist and the per-CID SLA deadlines on the ticket; a multi-CID ticket can only be Resolved/Closed after every circuit is marked recovered.
+- **Per-CID outage report.** The outage/SLA report gains a CID filter; when filtered by customer or CID it lists one row per requested circuit, so the report never shows another customer's circuit or another CID of the same ticket.
+
+## [3.9.2] - 2026-10-26
+
+### Fixed
+
+- **New-ticket form feels unresponsive.** Submitting with a missing or invalid field now scrolls the offending field into view and shows the reason next to the button and as a toast; unexpected client errors are surfaced instead of silently doing nothing.
+
+## [3.9.1] - 2026-10-26
+
+### Fixed
+
+- **Confirmed mapping also works when the source ticket also needs classification confirmation.** The site-name conflict check no longer rejects rows that carry the expected "review" reason, since that confirmation is already required separately.
+
+## [3.9.0] - 2026-10-26
+
+### Added
+
+- **Confirmed mapping for site-name conflicts.** A CID whose source tickets name different sites can now be mapped after an explicit confirmation; the server still refuses it when a source ticket is already linked, another service owns the code, or the conflict involves anything other than the differing site names.
+
+## [3.8.0] - 2026-10-26
+
+### Added
+
+- **Search by ticket number on CID mapping.** The Penautan CID search now matches source ticket tracking IDs as well as the CID and source names, the source ticket number is visible on each row, and the empty state explains what the search covers.
+
+## [3.7.1] - 2026-10-26
+
+### Changed
+
+- **Installation subject without the company name.** The subject now reads `Instalasi Baru - CID: <CID> - Site <site>`, and a service name that starts with the customer/company name (including legal forms written before or after the name, and brand notes in parentheses) is reduced to the site part. The customer already has its own field, so it is no longer repeated in the subject.
+
+## [3.7.0] - 2026-10-26
+
+### Changed
+
+- **Auto-filled installation subject.** The new-ticket form now builds an installation subject from the work type, the CID and the "Nama layanan/site" value ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â for example `Instalasi Baru - SAP-C-0006-0770 - ERIK CAHYONO ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦`. It updates as those fields are filled in and stops once the operator edits the subject manually, so the site name no longer has to be typed twice.
+
+## [3.6.3] - 2026-10-26
+
+### Fixed
+
+- **Preventive JSON rendering hardening.** All `customData` value rendering now goes through one shared formatter, so a JSON object or array can no longer reach React as a raw child. The service detail parameter tab (same latent pattern) is covered too.
+- **Recoverable page errors.** A route-level error boundary now shows a retry screen with the error digest instead of an unusable page when a render fails.
+
+## [3.6.2] - 2026-10-26
+
+### Fixed
+
+- **Ticket detail crash on work-routed tickets.** The "Attached Parameters" list rendered raw `customData` values, so tickets created through the work flow (which store a `serviceRouting` array) failed with "Objects are not valid as a React child" and the page showed an application error. Values are now formatted to text and internal routing metadata is excluded from the list.
+
+## [3.6.1] - 2026-10-26
+
+### Fixed
+
+- **Light/dark contrast.** The top bar, navigation links, theme and profile buttons, dropdowns, badges and overlays now read from the theme tokens instead of fixed white values, so the dashboard is legible in light mode while dark mode is unchanged.
+
 ## [3.6.0] - 2026-10-25
 
 ### Added
@@ -56,7 +291,7 @@ where practical. The rules for adding entries live in
 
 ### Added
 
-- **Activity score.** The team activity table now calculates a 0–100 operational score — 40% points, 35% resolved tickets, 25% responses, each relative to the highest value in the current filter — and sorts members by it. It is labelled as operational activity, not the formal evidence-based evaluation.
+- **Activity score.** The team activity table now calculates a 0ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“100 operational score ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â 40% points, 35% resolved tickets, 25% responses, each relative to the highest value in the current filter ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â and sorts members by it. It is labelled as operational activity, not the formal evidence-based evaluation.
 
 ### Changed
 
@@ -66,7 +301,7 @@ where practical. The rules for adding entries live in
 
 ### Added
 
-- **Team activity ranking.** The Kinerja team view now ranks members by the month's operational activity — resolved tickets, comments (responses) and ledger points — with monthly totals. It is labelled as operational activity and kept separate from the formal evaluation.
+- **Team activity ranking.** The Kinerja team view now ranks members by the month's operational activity ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â resolved tickets, comments (responses) and ledger points ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â with monthly totals. It is labelled as operational activity and kept separate from the formal evaluation.
 
 ### Changed
 
@@ -80,7 +315,7 @@ where practical. The rules for adding entries live in
 
 ### Changed
 
-- **Kinerja overview API.** Each member row now carries its blocking reasons and the response includes a readiness summary (assigned, with policy, with context, reviewed activities, ready and excluded). The team count line now explicitly says “nilai formal”.
+- **Kinerja overview API.** Each member row now carries its blocking reasons and the response includes a readiness summary (assigned, with policy, with context, reviewed activities, ready and excluded). The team count line now explicitly says ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œnilai formalÃƒÂ¢Ã¢â€šÂ¬Ã‚Â.
 
 ## [3.1.0] - 2026-10-24
 
@@ -133,14 +368,14 @@ where practical. The rules for adding entries live in
 ## [2.5.1] - 2026-09-29
 
 ### Added
-- **Work hours: on-call and WFH**: `S1+OC` now counts the S1 hours (08:00–17:00) as the shift and the `S1+OC` window (22:00–08:00) as a separate on-call window. Activity there is an `oncall` segment with `stats.onCallHours`, not overtime or idle. Core (POLA_2) weekend working days are flagged `shift.workMode = "wfh"`; on-call is always WFH. The timeline now positions segments by clock time.
+- **Work hours: on-call and WFH**: `S1+OC` now counts the S1 hours (08:00ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“17:00) as the shift and the `S1+OC` window (22:00ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“08:00) as a separate on-call window. Activity there is an `oncall` segment with `stats.onCallHours`, not overtime or idle. Core (POLA_2) weekend working days are flagged `shift.workMode = "wfh"`; on-call is always WFH. The timeline now positions segments by clock time.
 - **Schedule generate warnings**: when the weekly OFF quota cannot be met in a month-boundary week, generate still succeeds and the toast lists the person and week to fix manually.
 
 ### Changed
-- **Weekly OFF quota per Monday–Sunday cycle is hard, including month-boundary weeks**: Core 1 weekday + 1 Saturday/Sunday OFF; POLA_4/5/6 exactly 3 OFF. OFF days already in the previous month (history) and the next month (if generated, sent as `future`) are counted. POLA_6 full weeks moved from soft 2–4 to hard 3. If the hard version is infeasible, the solver retries with the boundary quota as a heavy penalty and returns `warnings`.
+- **Weekly OFF quota per MondayÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“Sunday cycle is hard, including month-boundary weeks**: Core 1 weekday + 1 Saturday/Sunday OFF; POLA_4/5/6 exactly 3 OFF. OFF days already in the previous month (history) and the next month (if generated, sent as `future`) are counted. POLA_6 full weeks moved from soft 2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“4 to hard 3. If the hard version is infeasible, the solver retries with the boundary quota as a heavy penalty and returns `warnings`.
 - Shift solver CPU is capped by `SOLVER_WORKERS` (default 4 threads).
-- 12-hour polas (POLA_4/5/6) use 08:00–20:00 / 20:00–08:00 shift windows in work hours; overnight shifts are counted until the next morning.
-- CS engagement score = 1 per ticket created + 1 per reply + 1 per other status action (the ×5 on created tickets is removed).
+- 12-hour polas (POLA_4/5/6) use 08:00ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“20:00 / 20:00ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“08:00 shift windows in work hours; overnight shifts are counted until the next morning.
+- CS engagement score = 1 per ticket created + 1 per reply + 1 per other status action (the ÃƒÆ’Ã¢â‚¬â€5 on created tickets is removed).
 
 ### Fixed
 - Bug report EWO2-API-20260929: `resolvedCount` counts resolved tickets assigned to the user in the period; TTR is measured per resolve cycle (from `reopenedAt` when reopened); SLA `uptimePercentage` is averaged per affected customer with overlapping outages merged (new `affectedCustomers`); open outages on resolved tickets end at `resolvedAt`; service-desk `byStatus` respects the `days` window and `breachRate` has 2 decimals.
@@ -210,7 +445,7 @@ where practical. The rules for adding entries live in
 ### Added
 - **Master Ticket Permission Extensions**: Enhanced `manage_tickets` to allow master administrators and CS to edit `Customer / Reporter Name` and edit *all* comments/replies inside any ticket.
 - **Auto-Grow & Plain-Text Textarea Editor**: Textarea editor for ticket description now automatically adjusts its height according to content length (auto-grow) and automatically cleans legacy HTML tags into clean plain-text line breaks when entering edit mode.
-- **Manual Downtime LiveOps Override**: Integrated manual downtime parameters (`startDowntime` and `endDowntime` / `downtimeMinutes`) to override standard creation time and age durations on the Live Operations Board, main dashboard workload grids, and CSV exports (with orange `⏱️` icons).
+- **Manual Downtime LiveOps Override**: Integrated manual downtime parameters (`startDowntime` and `endDowntime` / `downtimeMinutes`) to override standard creation time and age durations on the Live Operations Board, main dashboard workload grids, and CSV exports (with orange `ÃƒÂ¢Ã‚ÂÃ‚Â±ÃƒÂ¯Ã‚Â¸Ã‚Â` icons).
 
 ### Removed
 - **Impacting Services (Optional Link)**: Removed the deprecated Impacting Services dropdown and badges from the ticket creation form.
@@ -291,7 +526,7 @@ where practical. The rules for adding entries live in
 - **PIC / Assignee Search Reset**: Fixed a bug in `SearchableSelect` where the dropdown options were overly filtered by the currently selected value when re-opening/focusing. The input search text is now cleared on focus to display all options, and reverts to the selected value upon clicking outside without choosing a new one.
 
 ### Added
-- **Searchable Badged Multi-Select for Impacting Services**: Replaced the long, vertically scrollable checkbox checklist of services in the new ticket form with a searchable multi-select tag input. Selected services are rendered as clearable badges (with a `✕` button to remove them) and search allows filtering by customer name, service name, or service ID.
+- **Searchable Badged Multi-Select for Impacting Services**: Replaced the long, vertically scrollable checkbox checklist of services in the new ticket form with a searchable multi-select tag input. Selected services are rendered as clearable badges (with a `ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¢` button to remove them) and search allows filtering by customer name, service name, or service ID.
 
 ## [1.6.0] - 2026-06-02
 
@@ -403,7 +638,41 @@ where practical. The rules for adding entries live in
 - **Next.js Build Process**
   - Added `getServerSession` security verification on `/meetings/new` page to force dynamic rendering and resolve local build connection issues caused by database queries on static paths.
 
-[Unreleased]: https://github.com/hendrax5/noc-manager2/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/hendrax5/noc-manager2/compare/v3.21.0...HEAD
+[3.21.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.21.0
+[3.20.4]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.4
+[3.20.3]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.3
+[3.20.2]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.2
+[3.20.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.1
+[3.20.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.0
+[3.19.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.19.0
+[3.18.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.18.0
+[3.17.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.17.1
+[3.17.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.17.0
+[3.16.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.16.0
+[3.15.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.15.0
+[3.14.2]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.14.2
+[3.14.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.14.1
+[3.14.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.14.0
+[3.13.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.13.1
+[3.13.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.13.0
+[3.12.2]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.12.2
+[3.12.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.12.1
+[3.12.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.12.0
+[3.11.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.11.1
+[3.11.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.11.0
+[3.10.2]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.10.2
+[3.10.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.10.1
+[3.10.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.10.0
+[3.9.2]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.9.2
+[3.9.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.9.1
+[3.9.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.9.0
+[3.8.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.8.0
+[3.7.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.7.1
+[3.7.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.7.0
+[3.6.3]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.6.3
+[3.6.2]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.6.2
+[3.6.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.6.1
 [3.6.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.6.0
 [3.5.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.5.1
 [3.5.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.5.0

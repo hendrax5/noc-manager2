@@ -12,6 +12,7 @@ async function main() {
   let queue = Promise.resolve();
   const master={id:1,name:'Upgrade',operation:'Upgrade',active:true,defaultJobCategoryId:4};
   const db = {
+    appSetting:{findUnique:async()=>null},
     user:{findUnique:async()=>state.user},
     serviceWorkType:{findUnique:async()=>master,findMany:async()=>[master],create:async({data})=>({...data,id:2}),update:async({data})=>({...master,...data})},
     serviceTemplate:{findUnique:async()=>template},
@@ -20,6 +21,8 @@ async function main() {
       state.applies++; state.service={...state.service,...structuredClone(data),updatedAt:new Date(+state.service.updatedAt+1)};return {count:1};
     }},
     jobCategory:{findUnique:async()=>({id:4,name:'Work',score:5,active:true})},
+    bodWindow:{findUnique:async()=>null,findFirst:async()=>null,create:async({data})=>data,update:async({data})=>data},
+    ticketPhaseExecution:{count:async()=>0,updateMany:async()=>({count:0})},
     comment:{findFirst:async()=>({authorId:8})},
     ticketHistory:{findFirst:async({where})=>where?.awardedScore ? state.logs.find(row=>row.jobCategoryId&&row.awardedScore>0)||null : {actorId:1}},
     actionItem:{findUnique:async()=>null},
@@ -41,9 +44,10 @@ async function main() {
   };
   globalThis.__serviceWorkApiFixture={state,db};
   const mocks={
-    'next/server':'export const NextResponse={json:(body,init)=>new Response(JSON.stringify(body),init)};',
+    'next/server':'export const NextResponse={json:(body,init)=>new Response(JSON.stringify(body),init)};export const after=()=>{};',
     'next-auth':'export const getServerSession=async()=>globalThis.__serviceWorkApiFixture.state.session;',
     '@/lib/prisma':'export const prisma=globalThis.__serviceWorkApiFixture.db;',
+    '@/lib/config':'export const getAppConfig=async()=>({});',
     '@/lib/notify':'export async function notifyTicketEvent(){};export async function collectTicketNotifyEmails(){return {emails:[]}};',
     '@/lib/integration/webhooks':'export async function dispatchIntegrationWebhook(){};',
     '@/lib/tickets/routing':'export const pickLeastBusyAssignee=async()=>null;',
@@ -60,6 +64,7 @@ async function main() {
   const req=(body,method='POST')=>new Request('http://localhost/api/tickets',{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const patch=body=>detail.PATCH(req(body,'PATCH'),{params:Promise.resolve({id:'11'})});
   const body={title:'Upgrade CID-7',description:'Requested work',workType:'ServiceWork',serviceWorkTypeId:1,serviceIds:[7],departmentId:1,assigneeId:8,jobCategoryId:4,serviceChange:{targetTemplateId:1,bandwidthMbps:200,effectiveDate:'2026-01-01'}};
+  const completion={confirmed:true,finishedAt:'2026-01-01',evidence:'QA BA https://drive.example/qa'};
   const response=await create.POST(req(body));assert.equal(response.status,201,await response.clone().text());
   assert.match(state.row.trackingId,/^HSK-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   assert.equal(state.row.serviceChange.before.bandwidthMbps,100);assert.equal(state.service.customData.bandwidthMbps,100,'Creation must not apply Inventory');
@@ -67,23 +72,24 @@ async function main() {
   assert.equal((await patch({serviceChange:body.serviceChange})).status,403,'Status permission cannot edit change request');
   state.session={user:{id:'1',role:'Admin',permissions:[]}};
   assert.equal((await patch({status:'Closed'})).status,400,'Closed cannot bypass pending application');
+  assert.equal((await patch({status:'Resolved'})).status,400,'Resolve needs completion evidence');assert.equal(state.applies,0);
   state.failTicket=true;
-  assert.equal((await patch({status:'Resolved'})).status,500);
+  assert.equal((await patch({status:'Resolved',completion})).status,500);
   assert.equal(state.service.customData.bandwidthMbps,100,'Inventory rolled back if ticket write fails');
   assert.equal(state.applies,0);assert.equal(state.row.status,'New');assert.equal(state.logs.filter(row=>row.jobCategoryId).length,0);
   state.failTicket=false;
-  const resolved=await Promise.all([patch({status:'Resolved'}),patch({status:'Resolved'})]);
+  const resolved=await Promise.all([patch({status:'Resolved',completion}),patch({status:'Resolved',completion})]);
   for(const item of resolved) assert.equal(item.status,200,await item.clone().text());
   assert.equal(state.applies,1);assert.equal(state.service.customData.bandwidthMbps,200);assert.equal(state.service.customData.legacy,'retained');
   assert.equal(state.logs.filter(row=>row.jobCategoryId).length,1);assert.equal(state.logs.find(row=>row.jobCategoryId).actorId,8,'Existing last reply recipient retained');
-  assert.ok(state.row.serviceChange.appliedAt);assert.ok(state.locks>=5);
+  assert.ok(state.row.serviceChange.appliedAt);assert.equal(state.row.serviceChange.completion.evidence,'QA BA https://drive.example/qa');assert.ok(state.locks>=5);
   assert.equal((await patch({serviceChange:{...body.serviceChange,appliedAt:null}})).status,400,'Applied payload is immutable');
   state.row.resolvedAt=new Date('2020-01-01');
   assert.equal((await patch({status:'Open'})).status,200);assert.equal(state.service.customData.bandwidthMbps,200,'Reopen does not undo Inventory');
   assert.equal((await patch({status:'Resolved'})).status,200);assert.equal(state.applies,1);assert.equal(state.logs.filter(row=>row.jobCategoryId).length,1,'Reopen does not duplicate service-work points');
   state.row=null;state.service=structuredClone(initialService);state.logs=[];state.applies=0;
   await create.POST(req(body));state.service.updatedAt=new Date('2026-02-01');
-  assert.equal((await patch({status:'Resolved'})).status,409,'Stale Inventory must conflict');assert.equal(state.row.status,'New');assert.equal(state.applies,0);
+  assert.equal((await patch({status:'Resolved',completion})).status,409,'Stale Inventory must conflict');assert.equal(state.row.status,'New');assert.equal(state.applies,0);
   state.user={id:1,role:{name:'Staff',permissions:[]}};
   assert.equal((await types.POST(req({name:'Unauthorized',operation:'Change'}))).status,403,'Fresh role overrides stale Admin session');
   assert.equal((await types.GET(new Request('http://localhost/api/service-work-types?includeInactive=true'))).status,403);

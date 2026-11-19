@@ -55,7 +55,6 @@ export default function AssetClient({
   const [templateFields, setTemplateFields] = useState([{ name: '', type: 'text', required: true }]);
   const [templateError, setTemplateError] = useState('');
   const templateDialogRef = useRef(null);
-
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isAdmin = session?.user?.role === 'Admin' || session?.user?.permissions?.includes('manage_assets');

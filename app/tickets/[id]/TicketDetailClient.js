@@ -18,6 +18,9 @@ import {
   nowDatetimeLocal,
   effectiveDowntimeMinutes,
 } from "@/lib/tickets/downtime";
+import { formatCustomValue, displayableCustomEntries } from "@/lib/ui/customDataView";
+import { recoveryMap, markServiceRecovery, recoveredServiceCount, shouldShowRecoveryChecklist } from "@/lib/tickets/serviceRecovery";
+import { canEditDowntime } from "@/lib/tickets/downtimeEdit";
 
 
 function linkify(text) {
@@ -48,6 +51,10 @@ function htmlToPlainText(html) {
   text = text.replace(/&quot;/gi, '"');
   text = text.replace(/<\/?[^>]+(>|$)/g, "");
   return text;
+}
+
+function jakartaToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
 export default function TicketDetailClient({ ticket, departments, users, jobCategories, customFields, canModifyTicket, currentUser, serviceTemplates, services = [] }) {
@@ -134,9 +141,14 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
   const [submitAction, setSubmitAction] = useState('reply');
   const [showSubmitDropdown, setShowSubmitDropdown] = useState(false);
   const [slaLoading, setSlaLoading] = useState(false);
+  const [recoveryBusyId, setRecoveryBusyId] = useState(null);
+  const [downtimeEdit, setDowntimeEdit] = useState(null);
+  const [savingDowntime, setSavingDowntime] = useState(false);
   
   const [mounted, setMounted] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [resolveDialog, setResolveDialog] = useState(null);
+  const [resolveBusy, setResolveBusy] = useState(false);
 
   const [customerSearchTerm, setCustomerSearchTerm] = useState(formData.customData?.["Customer Name"] || '');
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
@@ -261,6 +273,13 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
         toast.error("Pilih Job Phase Category dulu sebelum resolve, supaya poin teknisi (orang last reply) ikut masuk.");
         return;
       }
+      const change = ticket.serviceChange;
+      // RFS no longer gates Resolve; every applied ServiceWork needs completion evidence.
+      const needsEvidence = ticket.workType === 'ServiceWork' && change && change.operation !== 'BOD' && !change.appliedAt;
+      if (needsEvidence) {
+        setResolveDialog({ finishedAt: jakartaToday(), evidence: '', confirmed: false });
+        return;
+      }
       const summary = serviceWorkResolveMessage(ticket);
       if (summary && !window.confirm(summary)) return;
     }
@@ -283,6 +302,79 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
       setFormData(prev => ({ ...prev, [key]: previousValue }));
       const data = await res.json().catch(() => ({}));
       toast.error(data.error || "Failed to auto-update ticket property.");
+    }
+  };
+
+  const submitResolve = async () => {
+    if (!resolveDialog || resolveBusy) return;
+    if (!resolveDialog.finishedAt) { toast.error("Isi tanggal selesai pekerjaan."); return; }
+    if (!resolveDialog.evidence.trim()) { toast.error("Isi bukti penyelesaian (link BA/EWO, foto, atau catatan)."); return; }
+    if (!resolveDialog.confirmed) { toast.error("Centang konfirmasi pekerjaan telah dilaksanakan."); return; }
+    setResolveBusy(true);
+    const updatedPayload = {
+      status: "Resolved",
+      completion: { confirmed: true, finishedAt: resolveDialog.finishedAt, evidence: resolveDialog.evidence.trim() }
+    };
+    if (!ticket.jobCategoryId && formData.jobCategoryId) updatedPayload.jobCategoryId = Number(formData.jobCategoryId);
+    try {
+      const res = await fetch(`/api/tickets/${ticket.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updatedPayload)
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to resolve ticket.");
+      }
+      setResolveDialog(null);
+      router.refresh();
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setResolveBusy(false);
+    }
+  };
+
+  const serviceRecovery = recoveryMap(ticket.customData);
+  const recoveredCidCount = recoveredServiceCount(ticket.services, ticket.customData);
+  const impactTopology = ticket.workType === 'Trouble';
+  const showCidRecovery = shouldShowRecoveryChecklist(ticket.services);
+  const ticketCreatorId = ticket.historyLogs?.length ? ticket.historyLogs[ticket.historyLogs.length - 1]?.actorId : null;
+  const canEditDowntimeClient = canEditDowntime(currentUserObj, { assigneeId: ticket.assigneeId, creatorId: ticketCreatorId });
+  const saveDowntime = async () => {
+    setSavingDowntime(true);
+    try {
+      const res = await fetch(`/api/tickets/${ticket.id}/downtime`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start: downtimeEdit?.start || null, end: downtimeEdit?.end || null }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan downtime.');
+      toast.success('Waktu downtime tersimpan.');
+      setDowntimeEdit(null);
+      router.refresh();
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setSavingDowntime(false);
+    }
+  };
+  const setServiceRecovered = async (serviceId, recovered) => {
+    const next = markServiceRecovery(ticket.customData, serviceId, { recovered, by: currentUserObj?.id ?? null });
+    setRecoveryBusyId(serviceId);
+    try {
+      const res = await fetch(`/api/tickets/${ticket.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customData: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan status pemulihan CID.');
+      toast.success(recovered ? 'CID ditandai pulih.' : 'Tanda pulih CID dibatalkan.');
+      router.refresh();
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setRecoveryBusyId(null);
     }
   };
 
@@ -464,6 +556,22 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
                      Downtime Outage: {formatDate(ticket.customData.startDowntime)} s/d {ticket.customData.endDowntime ? formatDate(ticket.customData.endDowntime) : 'Belum Selesai'} ({effectiveDowntimeMinutes(ticket.customData)} menit{ticket.customData.endDowntime ? '' : ' — live'})
                   </span>
                 )}
+                {canEditDowntimeClient && (downtimeEdit ? (
+                  <span className="ui-static-5f4bae914d" style={{display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem', background: 'var(--ui-surface)', border: '1px solid var(--ui-line)', borderRadius: 'var(--ui-radius)', padding: '0.35rem 0.5rem'}}>
+                    <label style={{fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem'}}>Mulai
+                      <input type="datetime-local" value={downtimeEdit.start || ''} onChange={event => setDowntimeEdit({ ...downtimeEdit, start: event.target.value })} />
+                    </label>
+                    <label style={{fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem'}}>Selesai
+                      <input type="datetime-local" value={downtimeEdit.end || ''} onChange={event => setDowntimeEdit({ ...downtimeEdit, end: event.target.value })} />
+                    </label>
+                    <button type="button" className="primary-btn btn-fit" disabled={savingDowntime} onClick={saveDowntime}>{savingDowntime ? 'Menyimpan…' : 'Simpan'}</button>
+                    <button type="button" className="secondary-btn" disabled={savingDowntime} onClick={() => setDowntimeEdit(null)}>Batal</button>
+                  </span>
+                ) : (
+                  <button type="button" className="secondary-btn" onClick={() => setDowntimeEdit({ start: toDatetimeLocalValue(ticket.customData?.startDowntime), end: toDatetimeLocalValue(ticket.customData?.endDowntime) })}>
+                    {ticket.customData?.hasDowntime ? 'Ubah waktu downtime' : 'Catat downtime'}
+                  </button>
+                ))}
                 {ticket.customData && ticket.customData["Order Origin"] && (
                    <span className="ui-static-ad0950c73e" style={{display: 'flex', alignItems: 'center'}} title="Order Origin (Selling Company)">
                       {ticket.customData["Order Origin"]}
@@ -488,7 +596,7 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
             {editingTicket ? (
               <div>
                 {!ticket.serviceChange?.appliedAt ? <>
-                  <TicketWorkClassification value={{...formData,editExistingServiceWork:true}} services={services} serviceTemplates={serviceTemplates || []} onChange={patch => setFormData(previous => ({ ...previous, ...patch }))} />
+                  <TicketWorkClassification value={{...formData,editExistingServiceWork:true}} services={services} serviceTemplates={serviceTemplates || []} canManageAssets={currentUserObj.role === 'Admin' || currentUserObj.permissions?.includes('manage_assets')} onChange={patch => setFormData(previous => ({ ...previous, ...patch }))} />
                   {!["Trouble","ServiceWork"].includes(formData.workType) && <TicketServicePicker services={services} selectedIds={formData.serviceIds || []} onChange={serviceIds => setFormData(previous => ({ ...previous, serviceIds }))} />}
                 </> : <p>Perubahan layanan sudah diterapkan. Buat tiket baru dari halaman CID untuk pekerjaan berikutnya.</p>}
                 {/* Edit Customer / Reporter Name */}
@@ -756,14 +864,14 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
               <div>
                 <div dangerouslySetInnerHTML={{ __html: linkify(ticket.description) }} />
                 
-                {formData.customData && Object.keys(formData.customData).filter(k => formData.customData[k]).length > 0 && (
+                {displayableCustomEntries(formData.customData).length > 0 && (
                   <div className="ui-static-fe041a7734" >
                     <h4 className="ui-static-10dbdcd9e9" >Attached Parameters</h4>
                     <div className="ui-static-e305c8eb6b" style={{display: 'grid'}}>
-                      {Object.entries(formData.customData).filter(([k, v]) => v).map(([k, v]) => (
+                      {displayableCustomEntries(formData.customData).map(([k, v]) => (
                         <div key={k} className="ui-static-af81cc4264" style={{display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) 4fr'}}>
                           <span className="ui-static-b9b52aa8d4" >{k}</span>
-                          <span className="ui-static-bffd53f399" >{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+                          <span className="ui-static-bffd53f399" >{formatCustomValue(v)}</span>
                         </div>
                       ))}
                     </div>
@@ -778,9 +886,12 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
               <strong className="ui-static-d216f19693" style={{display: 'block'}}>Attachments ({ticket.attachments.length})</strong>
               <div className="ui-static-30f523173e" style={{display: 'flex', flexWrap: 'wrap'}}>
                 {ticket.attachments.map(att => (
-                   <a key={att.id} href={att.url} target="_blank" rel="noreferrer" className="ui-static-dfe620dfda" style={{textDecoration: 'none', display: 'flex', alignItems: 'center'}}>
-                      {att.filename}
-                   </a>
+                   <span key={att.id} style={{display: 'inline-flex', alignItems: 'center', gap: '0.35rem'}}>
+                     <a href={att.url} target="_blank" rel="noreferrer" className="ui-static-dfe620dfda" style={{textDecoration: 'none', display: 'flex', alignItems: 'center'}}>
+                        {att.filename}
+                     </a>
+                     {att.driveUrl && <a href={att.driveUrl} target="_blank" rel="noreferrer" className="ui-static-2748f1debd" style={{textDecoration: 'underline'}} title="Buka di Google Drive">Drive</a>}
+                   </span>
                 ))}
               </div>
             </div>
@@ -817,9 +928,12 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
               <div className="ui-static-d23a01b6ad" >
                  <div className="ui-static-30f523173e" style={{display: 'flex', flexWrap: 'wrap'}}>
                   {c.attachments.map(att => (
-                     <a key={att.id} href={att.url} target="_blank" rel="noreferrer" className="ui-static-a79306a496" style={{textDecoration: 'none', display: 'flex', alignItems: 'center'}}>
-                        {att.filename}
-                     </a>
+                     <span key={att.id} style={{display: 'inline-flex', alignItems: 'center', gap: '0.35rem'}}>
+                       <a href={att.url} target="_blank" rel="noreferrer" className="ui-static-a79306a496" style={{textDecoration: 'none', display: 'flex', alignItems: 'center'}}>
+                          {att.filename}
+                       </a>
+                       {att.driveUrl && <a href={att.driveUrl} target="_blank" rel="noreferrer" className="ui-static-2748f1debd" style={{textDecoration: 'underline'}} title="Buka di Google Drive">Drive</a>}
+                     </span>
                   ))}
                 </div>
               </div>
@@ -1134,12 +1248,31 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
 
           {ticket.services && ticket.services.length > 0 && (
             <div className="ui-static-5bc6e4fcaa" >
-              <h3 className="ui-static-69e2bff81d" >Network Topology (Impacted)</h3>
+              <h3 className="ui-static-69e2bff81d" >Network Topology{impactTopology ? ' (Impacted)' : ''}{showCidRecovery && <small style={{fontWeight: 400}}> — pemulihan CID {recoveredCidCount}/{ticket.services.length}</small>}</h3>
+              {showCidRecovery && recoveredCidCount < ticket.services.length && (
+                <p className="ui-static-2748f1debd" >Tiket multi-CID hanya bisa Resolve/Closed setelah semua CID ditandai pulih. SLA tetap satu timer untuk tiket ini.</p>
+              )}
               <div className="ui-static-af81cc4264" style={{display: 'flex', flexDirection: 'column'}}>
                 {ticket.services.map(srv => (
                   <div key={srv.id} className="ui-static-8ac40da837" >
                     <div className="ui-static-a5e625c9ab" >{srv.customer?.name}</div>
                     <div className="ui-static-925c9f8d18" >{srv.name}</div>
+                    <div className="ui-static-2748f1debd" >CID: {getServiceCid(srv) || 'belum tersedia'}</div>
+                    {showCidRecovery && (
+                      <label style={{display: 'flex', alignItems: 'center', gap: '0.45rem', margin: '0.4rem 0', cursor: ['Resolved','Closed'].includes(ticket.status) ? 'not-allowed' : 'pointer'}}>
+                        <input type="checkbox" checked={Boolean(serviceRecovery[String(srv.id)])}
+                          disabled={['Resolved','Closed'].includes(ticket.status) || recoveryBusyId === srv.id}
+                          onChange={event => setServiceRecovered(srv.id, event.target.checked)} />
+                        <span className="ui-static-2748f1debd" >
+                          CID pulih{serviceRecovery[String(srv.id)]?.at ? ` · ${new Date(serviceRecovery[String(srv.id)].at).toLocaleString('en-CA')}` : ''}
+                        </span>
+                      </label>
+                    )}
+                    {ticket.enableSla && (ticket.responseDueAt || ticket.resolutionDueAt) && (
+                      <div className="ui-static-2748f1debd" >
+                        SLA respons: {ticket.responseDueAt ? new Date(ticket.responseDueAt).toLocaleString('en-CA') : '—'} · SLA resolusi: {ticket.resolutionDueAt ? new Date(ticket.resolutionDueAt).toLocaleString('en-CA') : '—'}
+                      </div>
+                    )}
                     
                     {srv.hops && srv.hops.length > 0 ? (
                       <div className="ui-static-560df0ec4d" style={{display: 'flex', flexDirection: 'column', position: 'relative'}}>
@@ -1292,6 +1425,36 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
         </div>
 
       </div>
+
+      {resolveDialog && (
+        <div className="modal-overlay" onClick={() => { if (!resolveBusy) setResolveDialog(null); }} role="presentation">
+          <div className="modal-panel ui-static-39c1d6c828" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="resolve-evidence-title">
+            <div className="ui-static-377c070215" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+              <h2 id="resolve-evidence-title" className="ui-static-c470735159">Konfirmasi penyelesaian pekerjaan</h2>
+              <button type="button" onClick={() => { if (!resolveBusy) setResolveDialog(null); }} className="ui-static-6a560df0e4" style={{width: '32px', height: '32px', display: 'flex', justifyContent: 'center', alignItems: 'center', cursor: 'pointer'}} aria-label="Tutup">✕</button>
+            </div>
+            <div className="ui-static-b7a907b44e" style={{overflowY: 'auto', flex: 1}}>
+              <p style={{ whiteSpace: 'pre-line' }}>{serviceWorkResolveMessage(ticket)}</p>
+              <div style={{marginBottom: '0.75rem'}}>
+                <label htmlFor="resolve-finished-at" style={{display: 'block', fontWeight: 600}}>Tanggal selesai pekerjaan (WIB)</label>
+                <input id="resolve-finished-at" type="date" required max={jakartaToday()} value={resolveDialog.finishedAt} onChange={e => setResolveDialog(prev => ({ ...prev, finishedAt: e.target.value }))} style={{width: '100%'}}/>
+              </div>
+              <div style={{marginBottom: '0.75rem'}}>
+                <label htmlFor="resolve-evidence" style={{display: 'block', fontWeight: 600}}>Bukti penyelesaian (link BA/EWO, foto, atau catatan)</label>
+                <textarea id="resolve-evidence" required maxLength={4000} rows={3} value={resolveDialog.evidence} onChange={e => setResolveDialog(prev => ({ ...prev, evidence: e.target.value }))} style={{width: '100%'}}/>
+              </div>
+              <label style={{display: 'flex', gap: '0.45rem', alignItems: 'flex-start', marginBottom: '0.75rem'}}>
+                <input type="checkbox" checked={resolveDialog.confirmed} onChange={e => setResolveDialog(prev => ({ ...prev, confirmed: e.target.checked }))}/>
+                <span>Saya mengonfirmasi pekerjaan telah dilaksanakan dan bukti ini benar. Resolve tidak mengubah status aktivasi layanan Pending; aktivasi mengikuti RFS.</span>
+              </label>
+              <div style={{display: 'flex', justifyContent: 'flex-end', gap: '0.5rem'}}>
+                <button type="button" className="btn btn-secondary" onClick={() => setResolveDialog(null)} disabled={resolveBusy}>Batal</button>
+                <button type="button" className="btn btn-primary" onClick={submitResolve} disabled={resolveBusy || !resolveDialog.confirmed || !resolveDialog.finishedAt || !resolveDialog.evidence.trim()}>{resolveBusy ? 'Menyimpan…' : 'Konfirmasi & Resolve'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showHistoryModal && (
         <div className="modal-overlay" onClick={() => setShowHistoryModal(false)} role="presentation">
