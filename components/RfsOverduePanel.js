@@ -3,7 +3,7 @@ import { jakartaDate } from '@/lib/services/rfsActivation';
 import styles from './tickets/work-form.module.css';
 
 const day = value => Date.parse(`${value}T00:00:00Z`);
-const labels = { Installation: 'Instalasi Baru', Upgrade: 'Upgrade', Downgrade: 'Downgrade', Change: 'Perubahan Layanan', Terminate: 'Terminasi', DataCenter: 'Data Center' };
+const labels = { Installation: 'Instalasi Baru', Upgrade: 'Upgrade', Downgrade: 'Downgrade', Change: 'Perubahan Layanan', Terminate: 'Terminasi', DataCenter: 'Data Center', BackupLink: 'Backup Link & Perangkat' };
 
 /**
  * RFS is a target date, so tickets whose target has passed still need a human Resolve.

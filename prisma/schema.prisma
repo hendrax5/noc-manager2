@@ -440,6 +440,7 @@ model CircuitHop {
   serviceId   Int
   service     Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   orderIndex  Int      @default(0)
+  pathRole    String   @default("primary") // "primary" | "backup"
   location    String
   deviceName  String
   portName    String

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import MasterPicker from '@/components/MasterPicker';
 import styles from './masters.module.css';
 
-const operations = { Installation: 'Instalasi Baru', Upgrade: 'Upgrade', Downgrade: 'Downgrade', Change: 'Perubahan Layanan', Terminate: 'Terminasi', BOD: 'BOD', DataCenter: 'Pekerjaan Data Center' };
+const operations = { Installation: 'Instalasi Baru', Upgrade: 'Upgrade', Downgrade: 'Downgrade', Change: 'Perubahan Layanan', Terminate: 'Terminasi', BOD: 'BOD', DataCenter: 'Pekerjaan Data Center', BackupLink: 'Backup Link & Perangkat' };
 const label = 'Jenis pekerjaan';
 const hint = 'Jenis pekerjaan menentukan perubahan circuit. Job Category hanya disarankan dan menentukan poin.';
 const emptyDraft = { name: '', operation: 'Installation', defaultJobCategoryId: '', sortOrder: '0' };

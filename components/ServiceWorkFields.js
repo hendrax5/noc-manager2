@@ -22,16 +22,18 @@ export default function ServiceWorkFields({value,onChange,services=[],serviceTem
  const id=useId(),router=useRouter(),service=services.find(s=>Number(s.id)===Number(value.serviceIds?.[0]));
  const type=workTypes.find(t=>Number(t.id)===Number(value.serviceWorkTypeId)),operation=type?.operation||value.serviceWorkOperation;
  const r=value.serviceChange||{},update=patch=>onChange({serviceChange:{...r,...patch}});
- const termination=operation==='Terminate',bod=operation==='BOD',dataCenter=operation==='DataCenter',capacityOnly=['Upgrade','Downgrade','BOD'].includes(operation);
+ const termination=operation==='Terminate',bod=operation==='BOD',dataCenter=operation==='DataCenter',backupLink=operation==='BackupLink',capacityOnly=['Upgrade','Downgrade','BOD'].includes(operation);
  // Data Center may register the circuit it works on, so operators are not blocked
  // when a new rack/cross connect has no CID in Inventory yet.
  const dataCenterNew=dataCenter&&!value.editExistingServiceWork,registering=dataCenterNew&&!!value.installation;
  const updateRfs=effectiveDate=>registering?onChange({serviceChange:{...r,effectiveDate},installation:{...value.installation,rfsDate:effectiveDate}}):update({effectiveDate});
+ const backupHops=Array.isArray(r.backupHops)?r.backupHops:(backupLink&&!value.editExistingServiceWork?[{location:'',deviceName:'',portName:'',description:''}]:[]);
+ const updateBackupHop=(idx,patch)=>update({backupHops:backupHops.map((h,i)=>i===idx?{...h,...patch}:h)});
  const [hints,setHints]=useState(null),[hintError,setHintError]=useState(''),[hintPick,setHintPick]=useState(''),[applying,setApplying]=useState(false),[autoTarget,setAutoTarget]=useState(null);
  const hintServiceId=service?.id||null;
  useEffect(()=>{
   setHints(null);setHintError('');setHintPick('');setAutoTarget(null);
-  if(!hintServiceId||!operation||operation==='Installation'||operation==='Terminate'||operation==='DataCenter')return undefined;
+  if(!hintServiceId||!operation||operation==='Installation'||operation==='Terminate'||operation==='DataCenter'||operation==='BackupLink')return undefined;
   let active=true;const controller=new AbortController();
   fetch(`/api/assets/services/${hintServiceId}/capacity-hints`,{signal:controller.signal})
    .then(response=>{if(!response.ok)throw new Error('hints');return response.json();})
@@ -96,6 +98,33 @@ export default function ServiceWorkFields({value,onChange,services=[],serviceTem
  <label htmlFor={id+'-detail'}>Detail pekerjaan</label><textarea id={id+'-detail'} required maxLength={2000} value={r.workDetails?.description||''} onChange={e=>update({workDetails:{...r.workDetails,description:e.target.value}})}/>
  <label htmlFor={id+'-technical'}>Detail teknis (opsional)</label><textarea id={id+'-technical'} maxLength={2000} value={r.workDetails?.technical||''} onChange={e=>update({workDetails:{...r.workDetails,technical:e.target.value}})}/>
  <label htmlFor={id+'-date'}>RFS</label><input id={id+'-date'} type="date" required value={r.effectiveDate||''} onChange={e=>updateRfs(e.target.value)}/>
+ </>:backupLink?<>
+ <p className={styles.summary}>{service?`Perusahaan layanan: ${service.company||'Belum dipetakan'} · `:''}Backup link menempel ke CID utama &amp; menambah hop jalur Backup saat Resolve (kapasitas utama tidak berubah).</p>
+ <fieldset>
+  <legend>Jalur Backup Link (Hop Topologi)</legend>
+  {backupHops.map((hop,idx)=><div key={idx} style={{display:'grid',gap:'0.5rem',marginBottom:'0.75rem',paddingBottom:'0.75rem',borderBottom:'1px solid var(--border-color)'}}>
+   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+    <strong>Hop Backup #{idx+1}</strong>
+    <button type="button" className="secondary-btn" onClick={()=>update({backupHops:backupHops.filter((_,i)=>i!==idx)})}>Hapus</button>
+   </div>
+   <label htmlFor={`${id}-bh-loc-${idx}`}>Lokasi / POP *</label>
+   <input id={`${id}-bh-loc-${idx}`} required maxLength={200} placeholder="Contoh: POP Cyber 1 / Site Customer" value={hop.location||''} onChange={e=>updateBackupHop(idx,{location:e.target.value})}/>
+   <label htmlFor={`${id}-bh-dev-${idx}`}>Nama Perangkat / Router *</label>
+   <input id={`${id}-bh-dev-${idx}`} required maxLength={200} placeholder="Contoh: SW-CUST-BACKUP-01" value={hop.deviceName||''} onChange={e=>updateBackupHop(idx,{deviceName:e.target.value})}/>
+   <label htmlFor={`${id}-bh-port-${idx}`}>Port / Interface *</label>
+   <input id={`${id}-bh-port-${idx}`} required maxLength={200} placeholder="Contoh: gi0/1 / ether5" value={hop.portName||''} onChange={e=>updateBackupHop(idx,{portName:e.target.value})}/>
+   <label htmlFor={`${id}-bh-desc-${idx}`}>Keterangan jalur / kapasitas backup (opsional)</label>
+   <input id={`${id}-bh-desc-${idx}`} maxLength={500} placeholder="Contoh: Backup 200 Mbps via vendor X / VLAN 120" value={hop.description||''} onChange={e=>updateBackupHop(idx,{description:e.target.value})}/>
+  </div>)}
+  <button type="button" className="secondary-btn" disabled={backupHops.length>=20} onClick={()=>update({backupHops:[...backupHops,{location:'',deviceName:'',portName:'',description:''}]})}>+ Tambah Hop Backup Link</button>
+ </fieldset>
+ <label htmlFor={id+'-location'}>Lokasi site / pemasangan perangkat *</label><input id={id+'-location'} required maxLength={2000} placeholder="Contoh: Gedung A Lt. 4 / DC Cyber" value={r.workDetails?.location||''} onChange={e=>update({workDetails:{...r.workDetails,location:e.target.value}})}/>
+ <label htmlFor={id+'-from'}>Dari rack/perangkat eksisting (opsional)</label><input id={id+'-from'} maxLength={2000} value={r.workDetails?.endpointFrom||''} onChange={e=>update({workDetails:{...r.workDetails,endpointFrom:e.target.value}})}/>
+ <label htmlFor={id+'-to'}>Ke perangkat/rack baru (opsional)</label><input id={id+'-to'} maxLength={2000} value={r.workDetails?.endpointTo||''} onChange={e=>update({workDetails:{...r.workDetails,endpointTo:e.target.value}})}/>
+ <label htmlFor={id+'-detail'}>Detail penambahan perangkat &amp; backup link *</label><textarea id={id+'-detail'} required maxLength={2000} placeholder="Contoh: Penambahan Router Mikrotik RB4011 + terminasi backup link ISP B 200M" value={r.workDetails?.description||''} onChange={e=>update({workDetails:{...r.workDetails,description:e.target.value}})}/>
+ <label htmlFor={id+'-technical'}>Detail teknis / SN / IP / konfigurasi (opsional)</label><textarea id={id+'-technical'} maxLength={2000} value={r.workDetails?.technical||''} onChange={e=>update({workDetails:{...r.workDetails,technical:e.target.value}})}/>
+ <label htmlFor={id+'-date'}>RFS (target)</label><input id={id+'-date'} type="date" required value={r.effectiveDate||''} onChange={e=>update({effectiveDate:e.target.value})}/>
+ <small>RFS bukan penghalang Resolve. Saat Resolve, hop backup link ditambahkan ke topologi CID dan catatan perangkat disimpan di tiket.</small>
  </>:<>
  {!termination&&<>
  {!capacityOnly&&<><label htmlFor={id+'-product'}>Produk/Layanan tujuan</label><select id={id+'-product'} required value={r.targetTemplateId||service?.templateId||''} onChange={e=>update({targetTemplateId:Number(e.target.value),targetCustomData:{},pairCount:1})}><option value="">Pilih produk/layanan</option>{serviceTemplates.filter(t=>t.active!==false).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></>}

@@ -23,7 +23,11 @@ export default function ServiceWorkSummary({ ticket }) {
     ? (registration
         ? `${applied ? `Pekerjaan selesai dicatat pada ${applied}. ` : 'Belum dicatat. '}${activationNote}`
         : (applied ? `Pekerjaan Data Center sudah dicatat pada ${applied} tanpa mengubah Inventory.` : 'Belum dicatat. Pekerjaan Data Center tidak mengubah produk, kapasitas, atau status layanan.'))
-    : (applied ? `Sudah diterapkan ke Inventory pada ${applied}. Membuka kembali tiket tidak membatalkan perubahan ini.` : `Belum diterapkan. Inventory diperbarui otomatis saat Resolve setelah konfirmasi selesai dan bukti penyelesaian. RFS ${rfsTarget} hanya tanggal target.`);
+    : change.operation === 'BackupLink'
+      ? (applied
+          ? `Backup link (${change.addedHopCount ?? (Array.isArray(change.backupHops) ? change.backupHops.length : 0)} hop) & catatan perangkat sudah diterapkan pada ${applied}.`
+          : 'Belum diterapkan. Saat Resolve, hop backup link akan ditambahkan ke topologi CID tanpa mengubah produk, kapasitas utama, atau status layanan.')
+      : (applied ? `Sudah diterapkan ke Inventory pada ${applied}. Membuka kembali tiket tidak membatalkan perubahan ini.` : `Belum diterapkan. Inventory diperbarui otomatis saat Resolve setelah konfirmasi selesai dan bukti penyelesaian. RFS ${rfsTarget} hanya tanggal target.`);
   return <section aria-label="Ringkasan pekerjaan layanan" className="ui-static-90ddf9dc1e" style={{minWidth: 0, overflowWrap: 'anywhere'}}>
     <h2 className="ui-static-66f3578e31" >{ticket.serviceWorkTypeLabel || 'Pekerjaan Layanan'}</h2>
     <p>CID: <strong>{change.before?.cid || '—'}</strong> · RFS (target): {rfsTarget}</p>
@@ -34,6 +38,25 @@ export default function ServiceWorkSummary({ ticket }) {
         <tbody>{rows.map(([label, before, after]) => <tr key={label}><th scope="row" className="ui-static-672f2700de" >{label}</th><td className="ui-static-ce5f724e09" >{display(before)}</td><td className="ui-static-ce5f724e09" >{display(after)}</td></tr>)}</tbody>
       </table>
     </div>
+    {change.workDetails && (
+      <div style={{ marginTop: '0.75rem' }}>
+        <p><strong>Lokasi:</strong> {change.workDetails.location || '—'}</p>
+        {(change.workDetails.endpointFrom || change.workDetails.endpointTo) && (
+          <p><strong>Endpoint / Perangkat:</strong> {change.workDetails.endpointFrom || '—'} → {change.workDetails.endpointTo || '—'}</p>
+        )}
+        <p><strong>Detail pekerjaan / perangkat:</strong> {change.workDetails.description || '—'}</p>
+        {change.workDetails.technical && <p><strong>Detail teknis:</strong> {change.workDetails.technical}</p>}
+      </div>
+    )}
+    {Array.isArray(change.backupHops) && change.backupHops.length > 0 && (
+      <div style={{ overflowX: 'auto', marginTop: '0.75rem' }}>
+        <table className="ui-static-57b942e79e" style={{width: '100%', textAlign: 'left'}}>
+          <caption className="ui-static-fc11fc4f62" style={{textAlign: 'left'}}>Jalur Backup Link ({change.backupHops.length} hop)</caption>
+          <thead><tr>{['Lokasi / POP', 'Perangkat', 'Port', 'Keterangan'].map(label => <th key={label} scope="col" className="ui-static-b206cfd32c">{label}</th>)}</tr></thead>
+          <tbody>{change.backupHops.map((h, i) => <tr key={i}><td className="ui-static-ce5f724e09">{h.location}</td><td className="ui-static-ce5f724e09">{h.deviceName}</td><td className="ui-static-ce5f724e09">{h.portName}</td><td className="ui-static-ce5f724e09">{h.description || '—'}</td></tr>)}</tbody>
+        </table>
+      </div>
+    )}
     {change.reason && <p>Alasan: {change.reason}</p>}
     {change.completion && <p>Penyelesaian: {change.completion.finishedAt} — {change.completion.evidence}{change.completion.confirmedAt ? ` (dikonfirmasi ${change.completion.confirmedAt})` : ''}</p>}
     <p role="status">{inventoryNote}</p>

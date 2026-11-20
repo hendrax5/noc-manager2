@@ -325,7 +325,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
     setEditableHops(newHops);
   };
   
-  const addHop = () => setEditableHops([...editableHops, { location: '', deviceName: '', portName: '', description: '' }]);
+  const addHop = () => setEditableHops([...editableHops, { location: '', deviceName: '', portName: '', description: '', pathRole: 'primary' }]);
   const removeHop = (i) => setEditableHops(editableHops.filter((_, idx) => idx !== i));
 
   const saveHops = async () => {
@@ -675,6 +675,13 @@ export default function ServiceDetailClient({ service, session, templates = [] }
                          <label className="ui-static-7e5eaaca0d" >Description (XC)</label>
                          <input type="text" className="input-field ui-static-ce5f724e09" value={hop.description || ''} onChange={e => handleHopChange(i, 'description', e.target.value)} style={{width: '100%'}} />
                       </div>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                         <label className="ui-static-7e5eaaca0d" >Jalur</label>
+                         <select className="input-field ui-static-ce5f724e09" value={hop.pathRole === 'backup' ? 'backup' : 'primary'} onChange={e => handleHopChange(i, 'pathRole', e.target.value)} style={{width: '100%'}}>
+                           <option value="primary">Primary (Utama)</option>
+                           <option value="backup">Backup Link</option>
+                         </select>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -692,9 +699,14 @@ export default function ServiceDetailClient({ service, session, templates = [] }
                       </div>
                       
                       <div className="ui-static-74c31552a0" >
-                         <div className="ui-static-fc11fc4f62" style={{display: 'flex', justifyContent: 'space-between'}}>
+                         <div className="ui-static-fc11fc4f62" style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem'}}>
                             <strong className="ui-static-863045cba0" >{hop.location}</strong>
-                            <span className="ui-static-c51713bd7c" >Hop #{i+1}</span>
+                            <span style={{display: 'inline-flex', alignItems: 'center', gap: '0.4rem'}}>
+                              {hop.pathRole === 'backup' && (
+                                <span style={{fontSize: '0.7rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: 'var(--ui-tint)', border: '1px solid var(--border-color)'}}>Backup</span>
+                              )}
+                              <span className="ui-static-c51713bd7c" >Hop #{i+1}</span>
+                            </span>
                          </div>
                          
                          <div className="ui-static-3e62d99b33" style={{display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)'}}>
