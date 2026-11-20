@@ -25,8 +25,8 @@ export default function ServiceWorkSummary({ ticket }) {
         : (applied ? `Pekerjaan Data Center sudah dicatat pada ${applied} tanpa mengubah Inventory.` : 'Belum dicatat. Pekerjaan Data Center tidak mengubah produk, kapasitas, atau status layanan.'))
     : change.operation === 'BackupLink'
       ? (applied
-          ? `Backup link (${change.addedHopCount ?? (Array.isArray(change.backupHops) ? change.backupHops.length : 0)} hop) & catatan perangkat sudah diterapkan pada ${applied}.`
-          : 'Belum diterapkan. Saat Resolve, hop backup link akan ditambahkan ke topologi CID tanpa mengubah produk, kapasitas utama, atau status layanan.')
+          ? `Pekerjaan backup link & penambahan perangkat selesai pada ${applied}${change.addedHopCount ? ` (${change.addedHopCount} hop ditambahkan ke topologi CID)` : ''}.`
+          : 'Detail backup link & penambahan perangkat dicatat di deskripsi tiket. Produk, kapasitas utama, dan status layanan tetap utuh.')
       : (applied ? `Sudah diterapkan ke Inventory pada ${applied}. Membuka kembali tiket tidak membatalkan perubahan ini.` : `Belum diterapkan. Inventory diperbarui otomatis saat Resolve setelah konfirmasi selesai dan bukti penyelesaian. RFS ${rfsTarget} hanya tanggal target.`);
   return <section aria-label="Ringkasan pekerjaan layanan" className="ui-static-90ddf9dc1e" style={{minWidth: 0, overflowWrap: 'anywhere'}}>
     <h2 className="ui-static-66f3578e31" >{ticket.serviceWorkTypeLabel || 'Pekerjaan Layanan'}</h2>
