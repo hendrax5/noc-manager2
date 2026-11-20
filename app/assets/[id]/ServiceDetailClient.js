@@ -1,7 +1,7 @@
 'use client';
 import CapacityInput from '@/components/CapacityInput';
 import {isBandwidthField,isPlaceholderField} from '@/lib/services/fields';
-import {isColocation,isDarkFiber,isPairField,isSpaceField,readPairCount,readSpaceU} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isNonCapacityProduct,isPairField,isSpaceField,readPairCount,readSpaceU} from '@/lib/services/productUnits';
 
 
 import { useState, useEffect } from 'react';
@@ -157,7 +157,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
   });
   const editTemplate = templates.find(template => Number(template.id) === Number(editData.templateId)) || service.template;
   // Internal bookkeeping keys are not product parameters; capacity has its own row below.
-  const serviceBandwidthMbps = (isDarkFiber(service.template) || isColocation(service.template)) ? null : readServiceBandwidthMbps(service);
+  const serviceBandwidthMbps = (isDarkFiber(service.template) || isColocation(service.template) || isNonCapacityProduct(service.template)) ? null : readServiceBandwidthMbps(service);
   const servicePairCount = isDarkFiber(service.template) ? (readPairCount(service) ?? null) : null;
   const serviceSpaceU = isColocation(service.template) ? (readSpaceU(service) ?? null) : null;
   const parameterEntries = Object.entries(service.customData && typeof service.customData === 'object' ? service.customData : {})
@@ -789,12 +789,18 @@ export default function ServiceDetailClient({ service, session, templates = [] }
                  )}
                </div>
 
+               {!isNonCapacityProduct(editTemplate) ? (
                <div className="ui-static-3e8220669e" >
                  <CapacityInput id="edit-service-capacity" label={isColocation(editTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(editTemplate)?'pair':isColocation(editTemplate)?'U':'Gbps'} min={isColocation(editTemplate)?1:undefined} value={isDarkFiber(editTemplate)?editData.customData.pairCount??readPairCount(service)??1:isColocation(editTemplate)?editData.customData.spaceU??editData.customData.Colocation??readSpaceU(service)??'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))==null?'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))/1000} onChange={e=>setEditData({...editData,customData:{...editData.customData,...(isDarkFiber(editTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(editTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?null:Number(e.target.value)*1000})}})}/>
 
                  <small>{isColocation(editTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':'Isi kapasitas saat ini sebelum membuat tiket Upgrade/Downgrade jika data lama belum memiliki satuan yang jelas.'}</small>
                  {String(editTemplate?.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === 'OPENPORT' && <small>OPEN PORT minimal 10 Gbps.</small>}
                </div>
+               ) : (
+               <div className="ui-static-3e8220669e">
+                 <small>Produk pengadaan / managed service tidak memerlukan kapasitas.</small>
+               </div>
+               )}
                {editableTemplateFields.length > 0 && (
                  <div className="ui-static-d6cf051c1a" >
                    <h4 className="ui-static-980d0fe234" >Technical Parameters</h4>

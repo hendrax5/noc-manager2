@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { formatCustomerId } from '@/lib/customers/identity';
 import { suggestCustomerForCircuitSource } from '@/lib/customers/duplicateDetection';
 import { getServiceCid } from '@/lib/services/cid';
-import { isColocation, isDarkFiber, readPairCount, readSpaceU } from '@/lib/services/productUnits';
+import { isColocation, isDarkFiber, isNonCapacityProduct, readPairCount, readSpaceU } from '@/lib/services/productUnits';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
 import { minimumBandwidthGbps } from '@/lib/services/productBandwidth';
 import CapacityInput from '@/components/CapacityInput';
@@ -23,6 +23,7 @@ const labels = {
 const gbpsLabel = (mbps) => (mbps == null || mbps === '' ? '' : Number((Number(mbps) / 1000).toFixed(9)));
 
 function capabilityPayload(capacity, template) {
+  if (isNonCapacityProduct(template)) return {};
   const value = capacity === '' || capacity == null ? null : Number(capacity);
   if (value === null || !Number.isFinite(value)) return {};
   if (isDarkFiber(template)) return { pairCount: value };
@@ -179,6 +180,7 @@ export default function SapCircuitsClient({
   const activeTemplate = creatingService ? selectedTemplate : target?.template;
   const fiber = isDarkFiber(activeTemplate);
   const colo = isColocation(activeTemplate);
+  const nonCap = isNonCapacityProduct(activeTemplate);
 
   const fallbackCompany =
     target?.company && !companies.some((option) => option.value === target.company)
@@ -196,6 +198,7 @@ export default function SapCircuitsClient({
   const batchTemplate = templates.find((template) => template.id === Number(batchDraft.templateId));
   const batchFiber = isDarkFiber(batchTemplate);
   const batchColo = isColocation(batchTemplate);
+  const batchNonCap = isNonCapacityProduct(batchTemplate);
 
   const singleSuggestions = useMemo(
     () =>
@@ -409,7 +412,7 @@ export default function SapCircuitsClient({
         setError('Lengkapi produk dan nama layanan baru.');
         return;
       }
-      if (isNewService && draft.capacity === '') {
+      if (!nonCap && isNewService && draft.capacity === '') {
         setError(colo ? 'Isi space rack (U) layanan baru.' : 'Isi kapasitas layanan baru.');
         return;
       }
@@ -473,7 +476,7 @@ export default function SapCircuitsClient({
         setError('Pilih customer dan produk layanan terlebih dahulu untuk CID baru.');
         return;
       }
-      if (batchDraft.capacity === '') {
+      if (!batchNonCap && batchDraft.capacity === '') {
         setError(batchColo ? 'Isi space rack (U) layanan baru.' : 'Isi kapasitas layanan baru.');
         return;
       }
@@ -733,15 +736,17 @@ export default function SapCircuitsClient({
                     placeholder="Pilih perusahaan layanan"
                     onChange={(value) => setDraft({ ...draft, company: value })}
                   />
-                  <CapacityInput
-                    id="mapping-new-capacity"
-                    label={colo ? 'Space' : 'Kapasitas'}
-                    unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
-                    min={fiber || colo ? 1 : minimumBandwidthGbps(selectedTemplate)}
-                    required
-                    value={draft.capacity}
-                    onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
-                  />
+                  {!nonCap && (
+                    <CapacityInput
+                      id="mapping-new-capacity"
+                      label={colo ? 'Space' : 'Kapasitas'}
+                      unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
+                      min={fiber || colo ? 1 : minimumBandwidthGbps(selectedTemplate)}
+                      required
+                      value={draft.capacity}
+                      onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
+                    />
+                  )}
                   <AssetCombobox
                     label="Status layanan"
                     value={draft.status}
@@ -767,14 +772,16 @@ export default function SapCircuitsClient({
                     placeholder={target?.company ? 'Pilih perusahaan layanan' : 'Belum dipetakan — pilih perusahaan'}
                     onChange={(value) => setDraft({ ...draft, company: value })}
                   />
-                  <CapacityInput
-                    id="mapping-existing-capacity"
-                    label={fiber ? 'Kapasitas (pair)' : colo ? 'Space (U)' : 'Kapasitas (Gbps)'}
-                    unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
-                    min={fiber || colo ? 1 : 0}
-                    value={draft.capacity}
-                    onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
-                  />
+                  {!nonCap && (
+                    <CapacityInput
+                      id="mapping-existing-capacity"
+                      label={fiber ? 'Kapasitas (pair)' : colo ? 'Space (U)' : 'Kapasitas (Gbps)'}
+                      unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
+                      min={fiber || colo ? 1 : 0}
+                      value={draft.capacity}
+                      onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
+                    />
+                  )}
                   <small>Perubahan kapasitas/perusahaan layanan existing disimpan ke Inventory saat penautan.</small>
                 </>
               )}
@@ -950,15 +957,17 @@ export default function SapCircuitsClient({
                 placeholder="Pilih perusahaan layanan"
                 onChange={(val) => setBatchDraft((b) => ({ ...b, company: val }))}
               />
-              <CapacityInput
-                id="batch-capacity"
-                label={batchColo ? 'Space' : 'Kapasitas'}
-                unit={batchFiber ? 'pair' : batchColo ? 'U' : 'Gbps'}
-                min={batchFiber || batchColo ? 1 : minimumBandwidthGbps(batchTemplate)}
-                required
-                value={batchDraft.capacity}
-                onChange={(e) => setBatchDraft((b) => ({ ...b, capacity: e.target.value }))}
-              />
+              {!batchNonCap && (
+                <CapacityInput
+                  id="batch-capacity"
+                  label={batchColo ? 'Space' : 'Kapasitas'}
+                  unit={batchFiber ? 'pair' : batchColo ? 'U' : 'Gbps'}
+                  min={batchFiber || batchColo ? 1 : minimumBandwidthGbps(batchTemplate)}
+                  required
+                  value={batchDraft.capacity}
+                  onChange={(e) => setBatchDraft((b) => ({ ...b, capacity: e.target.value }))}
+                />
+              )}
               <AssetCombobox
                 label="Status awal layanan"
                 value={batchDraft.status}

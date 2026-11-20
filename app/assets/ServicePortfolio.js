@@ -74,7 +74,7 @@ export default function ServicePortfolio({
 
   const displayedDetails = view
     ? filters.onlyUnknown
-      ? view.details.filter((s) => (s.unit === 'rack' ? false : s.unit === 'pair' ? s.pairCount === null : s.bandwidthGbps === null))
+      ? view.details.filter((s) => (s.unit === 'rack' || s.unit === 'none' ? false : s.unit === 'pair' ? s.pairCount === null : s.bandwidthGbps === null))
       : view.details
     : [];
 
@@ -267,15 +267,17 @@ export default function ServicePortfolio({
                         ? g.totalSpaceU > 0
                           ? g.totalSpaceU + ' U'
                           : g.circuitCount + ' rack'
-                        : g.unit === 'pair'
-                          ? g.unknownPairCount === g.circuitCount
-                            ? 'Belum diketahui'
-                            : g.totalPairs + ' pair'
-                          : g.unknownBandwidthCount === g.circuitCount
-                            ? 'Belum diketahui'
-                            : gbps(g.knownBandwidthGbps)}
+                        : g.unit === 'none'
+                          ? 'Tanpa kapasitas'
+                          : g.unit === 'pair'
+                            ? g.unknownPairCount === g.circuitCount
+                              ? 'Belum diketahui'
+                              : g.totalPairs + ' pair'
+                            : g.unknownBandwidthCount === g.circuitCount
+                              ? 'Belum diketahui'
+                              : gbps(g.knownBandwidthGbps)}
                     </td>
-                    <td>{g.unit === 'rack' ? 0 : g.unit === 'pair' ? g.unknownPairCount : g.unknownBandwidthCount}</td>
+                    <td>{g.unit === 'rack' || g.unit === 'none' ? 0 : g.unit === 'pair' ? g.unknownPairCount : g.unknownBandwidthCount}</td>
                     <td>
                       <button
                         type="button"
@@ -347,13 +349,15 @@ export default function ServicePortfolio({
                         ? s.spaceU != null
                           ? s.spaceU + ' U'
                           : 'Space belum diisi'
-                        : s.unit === 'pair'
-                          ? s.pairCount === null
-                            ? 'Belum diketahui'
-                            : s.pairCount + ' pair'
-                          : s.bandwidthGbps === null
-                            ? 'Belum diketahui'
-                            : gbps(s.bandwidthGbps)}
+                        : s.unit === 'none'
+                          ? '—'
+                          : s.unit === 'pair'
+                            ? s.pairCount === null
+                              ? 'Belum diketahui'
+                              : s.pairCount + ' pair'
+                            : s.bandwidthGbps === null
+                              ? 'Belum diketahui'
+                              : gbps(s.bandwidthGbps)}
                     </td>
                     <td>{s.status}</td>
                   </tr>

@@ -1,6 +1,6 @@
 'use client';
 import CapacityInput from '@/components/CapacityInput';
-import {isColocation,isDarkFiber,isPairField,isSpaceField,readPairCount} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isNonCapacityProduct,isPairField,isSpaceField,nonCapacityData,readPairCount} from '@/lib/services/productUnits';
 
 
 import {minimumBandwidthGbps} from '@/lib/services/productBandwidth';
@@ -51,7 +51,7 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
   const selectedTemplate = templates.find(t => t.id === parseInt(formData.templateId));
   const dynamicFields = selectedTemplate && selectedTemplate.fields ? (typeof selectedTemplate.fields === 'string' ? JSON.parse(selectedTemplate.fields) : selectedTemplate.fields) : [];
 
-  useEffect(()=>{if(isDarkFiber(selectedTemplate))setCustomData(d=>({...d,pairCount:readPairCount({customData:d})??1}));if(minimumBandwidthGbps(selectedTemplate)===10&&!(Number(customData.bandwidthMbps)>=10000))setCustomData(d=>({...d,bandwidthMbps:10000}));},[formData.templateId]);
+  useEffect(()=>{if(isNonCapacityProduct(selectedTemplate)){setCustomData(d=>nonCapacityData(selectedTemplate,d));return;}if(isDarkFiber(selectedTemplate))setCustomData(d=>({...d,pairCount:readPairCount({customData:d})??1}));if(minimumBandwidthGbps(selectedTemplate)===10&&!(Number(customData.bandwidthMbps)>=10000))setCustomData(d=>({...d,bandwidthMbps:10000}));},[formData.templateId]);
   const handleHopChange = (index, field, value) => {
     const newHops = [...hops];
     newHops[index][field] = value;
@@ -183,10 +183,10 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
                   <input id="service-cid" type="text" className="input-field" required={ticketSetup} maxLength={100} value={formData.cid} onChange={e => setFormData({ ...formData, cid: e.target.value })} placeholder="CID unik untuk layanan ini" />
                   <small>Digunakan untuk menautkan trouble dan laporan SLA per layanan.</small>
                 </div>
-                <div>
+                {!isNonCapacityProduct(selectedTemplate)?<div>
                   <CapacityInput id="service-capacity" label={isColocation(selectedTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(selectedTemplate)?'pair':isColocation(selectedTemplate)?'U':'Gbps'} min={isDarkFiber(selectedTemplate)||isColocation(selectedTemplate)?1:minimumBandwidthGbps(selectedTemplate)} value={isDarkFiber(selectedTemplate)?customData.pairCount??1:isColocation(selectedTemplate)?customData.spaceU??customData.Colocation??'':customData.bandwidthMbps==null?'':customData.bandwidthMbps/1000} onChange={e=>setCustomData({...customData,...(isDarkFiber(selectedTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(selectedTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?'':Number(e.target.value)*1000})})}/>
                   <small>{isColocation(selectedTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':'Kapasitas awal untuk Inventory. Kapasitas tujuan dapat dilengkapi pada tiket instalasi.'}</small>
-                </div>
+                </div>:<div><small>Produk pengadaan / managed service tidak memerlukan input kapasitas.</small></div>}
               </div>
             </div>
           )}
