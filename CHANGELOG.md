@@ -10,6 +10,17 @@ where practical. The rules for adding entries live in
 
 ## [Unreleased]
 
+## [3.24.0] - 2026-11-26
+
+### Added
+
+- **Rincian performa per kategori & drill-down tiket di `/reports` (Kinerja).** Tab *Performa Tim* dan *Rincian Anggota / Kinerja Saya* menampilkan breakdown per `JobCategory` (tiket selesai + delta periode pembanding, median respons, median TTR siklus aktif, patuh SLA %, dan poin tiket), filter kategori terpadu pada *Performa Tim*, serta daftar tiket nyata yang dapat ditelusuri langsung ke `/tickets/[id]`.
+- **Dukungan produk non-kapasitas (`Pengadaan` & `ManageService`) dan operasi `BackupLink`.** Produk non-kapasitas tidak lagi meminta input kapasitas pada tiket maupun asset portfolio (`unit: "none"`), `Colocation` tervalidasi dalam satuan `U` saat instalasi baru, dan penambahan backup link & perangkat eksisting tercatat pada tiket + `CircuitHop.pathRole`.
+
+### Changed
+
+- **Optimasi deteksi duplikat customer di `/assets`.** Menyingkat waktu muat halaman `/assets` dan pencocokan customer dari >20 detik menjadi sekitar 1 detik tanpa mengubah hasil pencocokan.
+
 ## [3.21.0] - 2026-10-31
 
 ### Added
@@ -638,7 +649,8 @@ where practical. The rules for adding entries live in
 - **Next.js Build Process**
   - Added `getServerSession` security verification on `/meetings/new` page to force dynamic rendering and resolve local build connection issues caused by database queries on static paths.
 
-[Unreleased]: https://github.com/hendrax5/noc-manager2/compare/v3.21.0...HEAD
+[Unreleased]: https://github.com/hendrax5/noc-manager2/compare/v3.24.0...HEAD
+[3.24.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.24.0
 [3.21.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.21.0
 [3.20.4]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.4
 [3.20.3]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.3
