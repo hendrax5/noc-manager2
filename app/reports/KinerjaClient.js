@@ -25,21 +25,24 @@ export default function KinerjaClient({
   const [userId, setUserId] = useState(initialUserId);
   const [department, setDepartment] = useState('');
   const [company, setCompany] = useState('');
+  const [category, setCategory] = useState('all');
   const [overview, setOverview] = useState(null);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [reload, setReload] = useState(0);
 
   const compareOptions = useMemo(() => buildCompareMonthOptions(month, 6), [month]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const initialLoad = !overview && !detail;
+    if (initialLoad) setLoading(true);
+    else setRefreshing(true);
     setError('');
     setDetailError('');
-    setDetail(null);
 
     const fetchJson = async url => {
       const r = await fetch(url, {signal: controller.signal, cache: 'no-store'});
@@ -51,9 +54,10 @@ export default function KinerjaClient({
     const qs = `month=${encodeURIComponent(month)}&compareMonth=${encodeURIComponent(compareMonth)}&trendMonths=${trendMonths}`;
     const deptFilter = department ? `&departmentId=${encodeURIComponent(department)}` : '';
     const compFilter = company ? `&company=${encodeURIComponent(company)}` : '';
+    const catFilter = category && category !== 'all' ? `&category=${encodeURIComponent(category)}` : '';
 
     Promise.allSettled([
-      fetchJson(`/api/reports/kinerja/overview?${qs}${deptFilter}${compFilter}`),
+      fetchJson(`/api/reports/kinerja/overview?${qs}${deptFilter}${compFilter}${catFilter}`),
       fetchJson(`/api/reports/kinerja/${userId ? 'users/' + userId : 'me'}?${qs}`),
     ])
       .then(([overviewRes, detailRes]) => {
@@ -72,11 +76,14 @@ export default function KinerjaClient({
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
 
     return () => controller.abort();
-  }, [month, compareMonth, trendMonths, userId, department, company, reload]);
+  }, [month, compareMonth, trendMonths, userId, department, company, category, reload]);
 
   const canShowTeam = Boolean(overview ? overview.canViewTeam : hasTeamAccess);
   const effectiveTab = tab === 'team' && !canShowTeam ? 'self' : tab;
@@ -140,9 +147,9 @@ export default function KinerjaClient({
           type="button"
           className="secondary-btn"
           onClick={() => setReload(r => r + 1)}
-          disabled={loading}
+          disabled={loading || refreshing}
         >
-          Aktualkan data
+          {refreshing ? 'Memperbarui...' : 'Aktualkan data'}
         </button>
       </div>
 
@@ -207,8 +214,11 @@ export default function KinerjaClient({
               trendMonths={trendMonths}
               department={department}
               company={company}
+              category={category}
+              refreshing={refreshing}
               onDepartmentChange={setDepartment}
               onCompanyChange={setCompany}
+              onCategoryChange={setCategory}
               onSelectMember={selectedId => {
                 setUserId(selectedId === overview.currentUserId ? null : selectedId);
                 setTab('self');

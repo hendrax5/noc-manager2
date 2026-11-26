@@ -13,6 +13,7 @@ import {
   trendDirectionMeta,
 } from './kinerjaFormat';
 import {TrendSeriesPanel, TrendSparkline} from './TrendCharts';
+import CategoryBreakdownSection from './CategoryBreakdownSection';
 
 function sortIndicator(activeKey, key, dir) {
   if (activeKey !== key) return '';
@@ -31,16 +32,35 @@ export default function TeamPerformanceView({
   trendMonths,
   department,
   company,
+  category = 'all',
+  refreshing = false,
   onDepartmentChange,
   onCompanyChange,
+  onCategoryChange,
   onSelectMember,
   onReload,
 }) {
   const [search, setSearch] = useState('');
+  const [ticketSearch, setTicketSearch] = useState('');
   const [trendFilter, setTrendFilter] = useState('all');
   const [sparkMetric, setSparkMetric] = useState('resolved');
   const [sortBy, setSortBy] = useState('points');
   const [sortDir, setSortDir] = useState('desc');
+
+  const categoryRows = overview?.categoryBreakdown?.rows || [];
+  const selectedCategoryMeta = categoryRows.find(r => r.key === category) || null;
+  const categoryFiltered = category && category !== 'all';
+
+  const visibleDrilldownTickets = useMemo(() => {
+    const items = overview?.categoryTickets?.items || [];
+    const q = ticketSearch.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(t =>
+      [t.trackingId, String(t.id), t.title, t.categoryName, t.customerName, t.cid, t.assigneeName]
+        .filter(Boolean)
+        .some(val => String(val).toLowerCase().includes(q)),
+    );
+  }, [overview?.categoryTickets?.items, ticketSearch]);
 
   const baseRows = useMemo(
     () =>
@@ -137,15 +157,30 @@ export default function TeamPerformanceView({
   const curLabel = fmtMonthShort(month);
 
   return (
-    <section aria-labelledby="team-perf-heading">
+    <section aria-labelledby="team-perf-heading" aria-busy={refreshing}>
       <div className={styles.sectionHeader}>
         <div>
-          <h2 id="team-perf-heading">Performa Tim ({curLabel})</h2>
+          <h2 id="team-perf-heading">
+            Performa Tim ({curLabel}){selectedCategoryMeta ? ` · ${selectedCategoryMeta.name}` : ''}
+          </h2>
           <p className={styles.sectionNote}>
             Perbandingan operasional terhadap {cmpLabel} serta tren {trendMonths} bulan terakhir.
           </p>
         </div>
       </div>
+
+      {categoryFiltered && (
+        <div className={styles.categoryBanner} role="status">
+          <p>
+            Filter kategori aktif: <strong>{selectedCategoryMeta?.name || category}</strong>. KPI tim, perbandingan periode, tabel anggota, grafik tren, dan daftar tiket menampilkan data kategori ini; Skor Cohort / Nilai formal tetap merupakan nilai keseluruhan bulan.
+          </p>
+          {onCategoryChange && (
+            <button type="button" className="secondary-btn" onClick={() => onCategoryChange('all')}>
+              Tampilkan semua kategori
+            </button>
+          )}
+        </div>
+      )}
 
       {readiness && readiness.ready === 0 && (
         <details className={styles.readinessBar}>
@@ -214,7 +249,9 @@ export default function TeamPerformanceView({
         </article>
 
         <article className={styles.kpiCard}>
-          <span className={styles.kpiLabel}>Poin kontribusi</span>
+          <span className={styles.kpiLabel}>
+            {categoryFiltered ? 'Poin tiket kategori' : 'Poin kontribusi'}
+          </span>
           <strong className={styles.kpiValue}>
             {fmtNumber(teamSummary?.points?.current ?? overview?.activitySummary?.points ?? 0, 0)}
           </strong>
@@ -222,7 +259,9 @@ export default function TeamPerformanceView({
             {pointsDelta.text}
           </span>
           <span className={styles.kpiSub}>
-            Rata-rata {fmtNumber(teamSummary?.points?.perMember ?? 0)} poin per anggota
+            {categoryFiltered
+              ? `Poin yang melekat pada tiket selesai kategori ini (rata-rata ${fmtNumber(teamSummary?.points?.perMember ?? 0)} / anggota)`
+              : `Rata-rata ${fmtNumber(teamSummary?.points?.perMember ?? 0)} poin per anggota`}
           </span>
         </article>
 
@@ -348,6 +387,19 @@ export default function TeamPerformanceView({
             ))}
           </select>
         </label>
+        {onCategoryChange && (
+          <label>
+            Kategori pekerjaan
+            <select aria-label="Kategori pekerjaan" value={category} onChange={e => onCategoryChange(e.target.value)}>
+              <option value="all">Semua kategori</option>
+              {categoryRows.map(c => (
+                <option key={c.key} value={c.key}>
+                  {c.name} ({c.resolved})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Cari anggota
           <input
@@ -394,6 +446,7 @@ export default function TeamPerformanceView({
         <table>
           <caption>
             Performa operasional anggota ({curLabel} vs {cmpLabel})
+            {categoryFiltered ? ` · Kategori: ${selectedCategoryMeta?.name || category} (Skor cohort tetap keseluruhan bulan)` : ''}
           </caption>
           <thead>
             <tr>
@@ -553,6 +606,145 @@ export default function TeamPerformanceView({
       </div>
 
       {!visibleRows.length && <p className={styles.sectionNote}>Belum ada anggota dalam filter ini.</p>}
+
+      {overview?.categoryBreakdown && (
+        <CategoryBreakdownSection
+          headingId="team-category-breakdown-heading"
+          title={`Performa tim per kategori (${curLabel})`}
+          subtitle="Dihitung dari tiket selesai per PIC dalam akses Anda. Klik Detail tiket untuk menyaring KPI, anggota, dan menelusuri daftar tiket."
+          rows={categoryRows}
+          totals={overview.categoryBreakdown.totals}
+          selectedCategory={category}
+          onSelectCategory={onCategoryChange}
+          curLabel={curLabel}
+          cmpLabel={cmpLabel}
+          unassignedCount={overview.categoryBreakdown.unassignedCount || 0}
+          onResetFilters={() => {
+            onDepartmentChange('');
+            onCompanyChange('');
+            onCategoryChange?.('all');
+          }}
+        />
+      )}
+
+      {overview?.categoryTickets && (
+        <section className={styles.sectionBlock} aria-labelledby="team-category-tickets-heading">
+          <div className={styles.sectionHeader}>
+            <div>
+              <h2 id="team-category-tickets-heading">
+                Daftar tiket selesai ({selectedCategoryMeta?.name || 'Semua kategori'} · {curLabel})
+              </h2>
+              <p className={styles.sectionNote}>
+                Menampilkan {visibleDrilldownTickets.length} dari {overview.categoryTickets.totalCount} tiket selesai pada periode dan kategori terpilih.
+                {overview.categoryTickets.truncated ? ' Dibatasi 100 tiket terbaru.' : ''}
+              </p>
+            </div>
+            <div className={styles.toolbar}>
+              <label>
+                Cari tiket
+                <input
+                  aria-label="Cari tiket kategori"
+                  type="search"
+                  placeholder="ID, judul, customer, CID, atau PIC..."
+                  value={ticketSearch}
+                  onChange={e => setTicketSearch(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+
+          {!visibleDrilldownTickets.length ? (
+            <div className={styles.emptyPanel}>
+              <p>
+                {ticketSearch.trim()
+                  ? `Tidak ada tiket yang cocok dengan pencarian "${ticketSearch.trim()}".`
+                  : `Belum ada tiket selesai untuk ${selectedCategoryMeta?.name || 'kategori ini'} pada ${curLabel}.`}
+              </p>
+              {ticketSearch.trim() ? (
+                <button type="button" className="secondary-btn" onClick={() => setTicketSearch('')}>
+                  Reset pencarian tiket
+                </button>
+              ) : (
+                categoryFiltered &&
+                onCategoryChange && (
+                  <button type="button" className="secondary-btn" onClick={() => onCategoryChange('all')}>
+                    Tampilkan semua kategori
+                  </button>
+                )
+              )}
+            </div>
+          ) : (
+            <div className={styles.tableWrap} role="region" aria-label="Daftar tiket selesai per kategori" tabIndex={0}>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Judul & Customer</th>
+                    <th scope="col">Kategori</th>
+                    <th scope="col">PIC</th>
+                    <th scope="col">Selesai</th>
+                    <th scope="col">Respons</th>
+                    <th scope="col">TTR</th>
+                    <th scope="col">SLA</th>
+                    <th scope="col">Poin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleDrilldownTickets.map(ticket => (
+                    <tr key={ticket.id}>
+                      <td className={styles.monoCell}>
+                        <a href={'/tickets/' + ticket.id}>{ticket.trackingId || '#' + ticket.id}</a>
+                      </td>
+                      <td>
+                        <span className={styles.cellMain}>{ticket.title || '-'}</span>
+                        {(ticket.customerName || ticket.cid) && (
+                          <span className={styles.cellSub}>
+                            {[ticket.customerName, ticket.cid].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </td>
+                      <td>{ticket.categoryName}</td>
+                      <td>{ticket.assigneeName || '-'}</td>
+                      <td>
+                        {ticket.resolvedAt
+                          ? new Date(ticket.resolvedAt).toLocaleDateString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : '-'}
+                      </td>
+                      <td className={styles.monoCell}>
+                        {ticket.responseMinutes != null ? fmtMinutes(ticket.responseMinutes) : '-'}
+                      </td>
+                      <td>
+                        <span className={styles.cellMain}>
+                          {ticket.ttrMinutes != null ? fmtMinutes(ticket.ttrMinutes) : '-'}
+                        </span>
+                        {ticket.handleMinutes != null && (
+                          <span className={styles.cellSub}>
+                            Penanganan: {fmtMinutes(ticket.handleMinutes)}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        <span
+                          className={`${styles.deltaBadge} ${
+                            ticket.slaClean ? styles.polarityImproved : styles.polarityDeclined
+                          }`}
+                        >
+                          {ticket.slaClean ? 'Patuh SLA' : `Breach (${ticket.slaBreaches}x)`}
+                        </span>
+                      </td>
+                      <td className={styles.monoCell}>{fmtNumber(ticket.points, 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {overview?.trendSeries?.length > 0 && (
         <div className={styles.sectionBlock}>

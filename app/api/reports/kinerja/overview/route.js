@@ -2,7 +2,18 @@ import {prisma} from '@/lib/prisma';
 import {cohortRows} from '@/lib/reports/kinerjaServer';
 import {canReadReport} from '@/lib/reports/reportScope';
 import {aggregateEvaluations} from '@/lib/reports/monthlyEvaluation';
-import {loadTeamOperationalWindow,scoreActivity} from '@/lib/reports/activityScore';
+import {
+  buildFilteredOperationalWindow,
+  loadTeamOperationalWindow,
+  scoreActivity,
+} from '@/lib/reports/activityScore';
+import {
+  buildCategoryBreakdown,
+  buildCategoryDrilldown,
+  parseCategoryFilter,
+  summarizeResolvedTicket,
+} from '@/lib/reports/categoryBreakdown';
+import {jakartaMonthRange} from '@/lib/reports/monthPeriod';
 import {
   buildRollingMonthKeys,
   resolveCompareMonthKey,
@@ -29,6 +40,7 @@ export async function GET(req) {
   try {
     const a = await kinerjaAccess(req);
     const compareMonth = resolveCompareMonthKey(a.month, a.query.get('compareMonth'));
+    const categoryFilter = parseCategoryFilter(a.query.get('category'));
     const trendCount = clampTrendCount(a.query.get('trendMonths'), 6);
     const trendKeys = buildRollingMonthKeys(a.month, trendCount);
     const windowMonths = [...new Set([...trendKeys, compareMonth])];
@@ -58,41 +70,61 @@ export async function GET(req) {
       loadTeamOperationalWindow(prisma, {userIds: rows.map(r => r.userId), monthKeys: windowMonths}),
     ]);
 
-    const scoredByMonth = new Map();
-    for (const mKey of windowMonths) {
-      const monthMap = windowData.byMonth.get(mKey);
-      const scored = scoreActivity(
-        rows.map(r => ({
-          userId: r.userId,
-          name: r.name,
-          departmentId: r.departmentId,
-          department: r.department,
-          company: r.company,
-          total: r.total,
-          status: r.status,
-          reviewState: r.reviewState,
-          reasons: reasonsOf(r),
-          ...(monthMap?.get(r.userId) || {
-            resolved: 0,
-            responses: 0,
-            points: 0,
-            medianResponseMinutes: null,
-            p90ResponseMinutes: null,
-            responseSampleCount: 0,
-            responseValues: [],
-            slaCleanCount: 0,
-            slaCleanPct: null,
-            onTimeCount: 0,
-            onTimeDueCount: 0,
-            onTimePct: null,
-          }),
-        })),
-      );
-      scoredByMonth.set(mKey, new Map(scored.map(row => [row.userId, row])));
-    }
+    const buildScoredMapForWindow = byMonth => {
+      const result = new Map();
+      for (const mKey of windowMonths) {
+        const monthMap = byMonth.get(mKey);
+        const scored = scoreActivity(
+          rows.map(r => ({
+            userId: r.userId,
+            name: r.name,
+            departmentId: r.departmentId,
+            department: r.department,
+            company: r.company,
+            total: r.total,
+            status: r.status,
+            reviewState: r.reviewState,
+            reasons: reasonsOf(r),
+            ...(monthMap?.get(r.userId) || {
+              resolved: 0,
+              responses: 0,
+              points: 0,
+              medianResponseMinutes: null,
+              p90ResponseMinutes: null,
+              responseSampleCount: 0,
+              responseValues: [],
+              slaCleanCount: 0,
+              slaCleanPct: null,
+              onTimeCount: 0,
+              onTimeDueCount: 0,
+              onTimePct: null,
+            }),
+          })),
+        );
+        result.set(mKey, new Map(scored.map(row => [row.userId, row])));
+      }
+      return result;
+    };
+
+    const fullScoreByMonth = buildScoredMapForWindow(windowData.byMonth);
+    const filteredWindowData =
+      categoryFilter.kind === 'all'
+        ? windowData
+        : buildFilteredOperationalWindow({
+            userIds: rows.map(r => r.userId),
+            monthKeys: windowMonths,
+            resolvedTicketsByMonth: windowData.resolvedTicketsByMonth,
+            categoryFilter,
+          });
+    const scoredByMonth =
+      categoryFilter.kind === 'all'
+        ? fullScoreByMonth
+        : buildScoredMapForWindow(filteredWindowData.byMonth);
 
     const currentMap = scoredByMonth.get(a.month) || new Map();
     const compareMap = scoredByMonth.get(compareMonth) || new Map();
+    const fullCurrentMap = fullScoreByMonth.get(a.month) || new Map();
+    const fullCompareMap = fullScoreByMonth.get(compareMonth) || new Map();
 
     const currentResponseSamples = [];
     const previousResponseSamples = [];
@@ -102,6 +134,7 @@ export async function GET(req) {
     for (const r of rows) {
       const cur = currentMap.get(r.userId);
       if (!cur) continue;
+      const fullCur = fullCurrentMap.get(r.userId);
       const prev = compareMap.get(r.userId) || {
         userId: r.userId,
         departmentId: r.departmentId,
@@ -120,13 +153,18 @@ export async function GET(req) {
         onTimeDueCount: 0,
         onTimePct: null,
       };
+      const fullPrev = fullCompareMap.get(r.userId);
 
       if (cur.responseValues?.length) currentResponseSamples.push(...cur.responseValues);
       if (prev.responseValues?.length) previousResponseSamples.push(...prev.responseValues);
-      previousScoredList.push(prev);
+      previousScoredList.push({
+        ...prev,
+        score: fullPrev?.score ?? prev.score ?? 0,
+      });
 
       const trend = trendKeys.map(mKey => {
         const entry = scoredByMonth.get(mKey)?.get(r.userId);
+        const fullEntry = fullScoreByMonth.get(mKey)?.get(r.userId);
         return {
           month: mKey,
           resolved: entry?.resolved || 0,
@@ -135,28 +173,38 @@ export async function GET(req) {
           medianResponseMinutes: entry?.medianResponseMinutes ?? null,
           slaCleanPct: entry?.slaCleanPct ?? null,
           onTimePct: entry?.onTimePct ?? null,
-          score: entry?.score ?? 0,
-          rank: entry?.rank ?? null,
+          score: fullEntry?.score ?? entry?.score ?? 0,
+          rank: fullEntry?.rank ?? entry?.rank ?? null,
         };
       });
 
-      const deltas = buildComparisonMap(cur, prev);
-      const trendDirection = classifyMemberTrend({current: cur, previous: prev, deltas, history: trend});
+      const effectiveCur = {
+        ...cur,
+        score: fullCur?.score ?? cur.score ?? 0,
+        rank: fullCur?.rank ?? cur.rank ?? null,
+      };
+      const effectivePrev = {
+        ...prev,
+        score: fullPrev?.score ?? prev.score ?? 0,
+        rank: fullPrev?.rank ?? prev.rank ?? null,
+      };
+      const deltas = buildComparisonMap(effectiveCur, effectivePrev);
+      const trendDirection = classifyMemberTrend({current: effectiveCur, previous: effectivePrev, deltas, history: trend});
 
       payloadRows.push({
-        ...stripInternal(cur),
+        ...stripInternal(effectiveCur),
         previous: {
           month: compareMonth,
-          resolved: prev.resolved || 0,
-          responses: prev.responses || 0,
-          points: prev.points || 0,
-          score: prev.score ?? 0,
-          rank: prev.rank ?? null,
-          medianResponseMinutes: prev.medianResponseMinutes ?? null,
-          responseSampleCount: prev.responseSampleCount || 0,
-          slaCleanCount: prev.slaCleanCount || 0,
-          slaCleanPct: prev.slaCleanPct ?? null,
-          onTimePct: prev.onTimePct ?? null,
+          resolved: effectivePrev.resolved || 0,
+          responses: effectivePrev.responses || 0,
+          points: effectivePrev.points || 0,
+          score: effectivePrev.score ?? 0,
+          rank: effectivePrev.rank ?? null,
+          medianResponseMinutes: effectivePrev.medianResponseMinutes ?? null,
+          responseSampleCount: effectivePrev.responseSampleCount || 0,
+          slaCleanCount: effectivePrev.slaCleanCount || 0,
+          slaCleanPct: effectivePrev.slaCleanPct ?? null,
+          onTimePct: effectivePrev.onTimePct ?? null,
         },
         deltas,
         trendDirection,
@@ -253,10 +301,86 @@ export async function GET(req) {
         .map(([text, count]) => ({text, count})),
     };
 
+    const scopedUserIds = new Set(rows.map(r => r.userId));
+    const toTicketSummary = ticket =>
+      summarizeResolvedTicket(ticket, {
+        ledgerScore: ticket.assigneeLedgerScore || 0,
+        assignedAt: ticket.assignedAt,
+      });
+    const curCategoryTickets = (windowData.resolvedTicketsByMonth?.get(a.month) || [])
+      .filter(t => scopedUserIds.has(t.assigneeId))
+      .map(toTicketSummary);
+    const prevCategoryTickets = (
+      compareMonth === a.month
+        ? windowData.resolvedTicketsByMonth?.get(a.month) || []
+        : windowData.resolvedTicketsByMonth?.get(compareMonth) || []
+    )
+      .filter(t => scopedUserIds.has(t.assigneeId))
+      .map(toTicketSummary);
+    const categoryBreakdown = buildCategoryBreakdown(curCategoryTickets, prevCategoryTickets);
+
+    let categoryTickets = null;
+    let unassignedResolvedCount = 0;
+    if (canViewTeam) {
+      const drilldown = buildCategoryDrilldown(curCategoryTickets, { categoryFilter });
+      const drillIds = drilldown.items.map(i => i.id);
+      const [enrichedTickets, unassignedCount] = await Promise.all([
+        drillIds.length
+          ? prisma.ticket.findMany({
+              where: { id: { in: drillIds } },
+              select: {
+                id: true,
+                services: { select: { cid: true, customer: { select: { name: true } } } },
+                assignee: { select: { id: true, name: true, email: true } },
+              },
+            })
+          : [],
+        prisma.ticket.count({
+          where: {
+            assigneeId: null,
+            resolvedAt: jakartaMonthRange(a.month),
+            ...(categoryFilter.kind === 'id'
+              ? { jobCategoryId: categoryFilter.id }
+              : categoryFilter.kind === 'uncategorized'
+                ? { jobCategoryId: null }
+                : {}),
+          },
+        }),
+      ]);
+      const extraById = new Map(enrichedTickets.map(t => [t.id, t]));
+      unassignedResolvedCount = unassignedCount;
+      categoryTickets = {
+        category: categoryFilter.key,
+        totalCount: drilldown.totalCount,
+        truncated: drilldown.truncated,
+        items: drilldown.items.map(item => {
+          const extra = extraById.get(item.id);
+          if (!extra) return item;
+          const patched = summarizeResolvedTicket(
+            {
+              ...item,
+              jobCategoryId: item.categoryId,
+              jobCategory: item.categoryId ? { id: item.categoryId, name: item.categoryName } : null,
+              services: extra.services,
+              assignee: extra.assignee,
+            },
+            { ledgerScore: 0 },
+          );
+          return {
+            ...item,
+            assigneeName: patched.assigneeName || item.assigneeName,
+            customerName: patched.customerName,
+            cid: patched.cid,
+          };
+        }),
+      };
+    }
+
     return respond({
       month: a.month,
       previousMonth: compareMonth,
       compareMonth,
+      selectedCategory: categoryFilter.key,
       trendMonths: trendKeys,
       mode: a.mode,
       currentUserId: Number(a.actor.id),
@@ -272,6 +396,11 @@ export async function GET(req) {
       highlights,
       trendSeries,
       comparison,
+      categoryBreakdown: {
+        ...categoryBreakdown,
+        unassignedCount: unassignedResolvedCount,
+      },
+      categoryTickets,
       groups: [...groups.values()].map(g => ({
         ...g,
         rows: undefined,

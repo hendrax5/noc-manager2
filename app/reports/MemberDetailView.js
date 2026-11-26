@@ -1,5 +1,5 @@
 'use client';
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import styles from './kinerja.module.css';
 import {
   fmtEvalStatus,
@@ -12,6 +12,7 @@ import {
   trendDirectionMeta,
 } from './kinerjaFormat';
 import {TrendSeriesPanel} from './TrendCharts';
+import CategoryBreakdownSection from './CategoryBreakdownSection';
 
 const PILLAR_DEFS = [
   {
@@ -60,6 +61,40 @@ export default function MemberDetailView({
   onReload,
 }) {
   const [pillarFilter, setPillarFilter] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [ticketSearch, setTicketSearch] = useState('');
+
+  useEffect(() => {
+    setSelectedCategory('all');
+    setTicketSearch('');
+  }, [detail?.user?.id]);
+
+  const categoryFilterOptions = useMemo(() => {
+    const map = new Map();
+    for (const r of detail.categoryBreakdown?.rows || []) {
+      map.set(r.key, r.name);
+    }
+    for (const t of detail.tickets || []) {
+      if (t.categoryKey && !map.has(t.categoryKey)) {
+        map.set(t.categoryKey, t.jobCategory || 'Tanpa Kategori');
+      }
+    }
+    return [...map.entries()].map(([key, name]) => ({key, name}));
+  }, [detail.categoryBreakdown?.rows, detail.tickets]);
+
+  const filteredMemberTickets = useMemo(() => {
+    const q = ticketSearch.trim().toLowerCase();
+    return (detail.tickets || []).filter(ticket => {
+      if (selectedCategory !== 'all' && ticket.categoryKey !== selectedCategory) return false;
+      if (q) {
+        const hit = [ticket.trackingId, String(ticket.id), ticket.title, ticket.jobCategory, ticket.customerName, ticket.cid]
+          .filter(Boolean)
+          .some(val => String(val).toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [detail.tickets, selectedCategory, ticketSearch]);
 
   const curOp = detail.kpiHeadline?.current;
   const deltas = detail.kpiHeadline?.deltas;
@@ -340,55 +375,131 @@ export default function MemberDetailView({
         </div>
       </section>
 
+      {detail.categoryBreakdown && (
+        <CategoryBreakdownSection
+          headingId="member-category-breakdown-heading"
+          title={`Kinerja per kategori (${curLabel})`}
+          subtitle="Ringkasan tiket selesai saat anggota ini menjadi PIC. Klik Detail tiket untuk menyaring daftar tiket di bawah."
+          rows={detail.categoryBreakdown.rows || []}
+          totals={detail.categoryBreakdown.totals}
+          selectedCategory={selectedCategory}
+          onSelectCategory={setSelectedCategory}
+          curLabel={curLabel}
+          cmpLabel={cmpLabel}
+          onResetFilters={() => setSelectedCategory('all')}
+        />
+      )}
+
       {detail.tickets?.length > 0 && (
         <section className={styles.sectionBlock} aria-labelledby="tickets-worked-heading">
           <div className={styles.sectionHeader}>
             <div>
               <h2 id="tickets-worked-heading">Tiket yang dikerjakan</h2>
               <p className={styles.sectionNote}>
-                Daftar tiket tempat anggota ini menjadi PIC atau memberi respons pada bulan ini.
+                Menampilkan {Math.min(100, filteredMemberTickets.length)} dari {detail.tickets.length} tiket tempat anggota ini menjadi PIC atau memberi respons pada bulan ini.
               </p>
             </div>
+            <div className={styles.toolbar}>
+              <label>
+                Kategori
+                <select
+                  aria-label="Filter kategori tiket anggota"
+                  value={selectedCategory}
+                  onChange={e => setSelectedCategory(e.target.value)}
+                >
+                  <option value="all">Semua kategori</option>
+                  {categoryFilterOptions.map(opt => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Cari tiket
+                <input
+                  aria-label="Cari tiket anggota"
+                  type="search"
+                  placeholder="ID, judul, customer, atau CID..."
+                  value={ticketSearch}
+                  onChange={e => setTicketSearch(e.target.value)}
+                />
+              </label>
+            </div>
           </div>
-          <div className={styles.tableWrap} role="region" aria-label="Tiket yang dikerjakan" tabIndex={0}>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">Judul</th>
-                  <th scope="col">Peran</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Selesai</th>
-                  <th scope="col">Respons</th>
-                  <th scope="col">Poin</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.tickets.slice(0, 100).map(ticket => (
-                  <tr key={ticket.id}>
-                    <td>
-                      <a href={'/tickets/' + ticket.id}>{ticket.trackingId || '#' + ticket.id}</a>
-                    </td>
-                    <td>{ticket.title}</td>
-                    <td>{ticket.role}</td>
-                    <td>{ticket.status}</td>
-                    <td>
-                      {ticket.resolvedAt
-                        ? new Date(ticket.resolvedAt).toLocaleDateString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })
-                        : '—'}
-                    </td>
-                    <td>{ticket.responseMinutes != null ? `${ticket.responseMinutes} mnt` : '—'}</td>
-                    <td>{fmtNumber(ticket.points, 0)}</td>
+
+          {!filteredMemberTickets.length ? (
+            <div className={styles.emptyPanel}>
+              <p>
+                Tidak ada tiket pada kombinasi kategori dan pencarian ini untuk bulan {curLabel}.
+              </p>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setTicketSearch('');
+                }}
+              >
+                Tampilkan semua tiket
+              </button>
+            </div>
+          ) : (
+            <div className={styles.tableWrap} role="region" aria-label="Tiket yang dikerjakan" tabIndex={0}>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Judul & Customer</th>
+                    <th scope="col">Kategori</th>
+                    <th scope="col">Peran</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Selesai</th>
+                    <th scope="col">Respons</th>
+                    <th scope="col">TTR</th>
+                    <th scope="col">Poin</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {detail.tickets.length > 100 && <p className={styles.sectionNote}>Menampilkan 100 tiket pertama.</p>}
+                </thead>
+                <tbody>
+                  {filteredMemberTickets.slice(0, 100).map(ticket => (
+                    <tr key={ticket.id}>
+                      <td className={styles.monoCell}>
+                        <a href={'/tickets/' + ticket.id}>{ticket.trackingId || '#' + ticket.id}</a>
+                      </td>
+                      <td>
+                        <span className={styles.cellMain}>{ticket.title}</span>
+                        {(ticket.customerName || ticket.cid) && (
+                          <span className={styles.cellSub}>
+                            {[ticket.customerName, ticket.cid].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </td>
+                      <td>{ticket.jobCategory || 'Tanpa Kategori'}</td>
+                      <td>{ticket.role}</td>
+                      <td>{ticket.status}</td>
+                      <td>
+                        {ticket.resolvedAt
+                          ? new Date(ticket.resolvedAt).toLocaleDateString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : '-'}
+                      </td>
+                      <td className={styles.monoCell}>
+                        {ticket.responseMinutes != null ? fmtMinutes(ticket.responseMinutes) : '-'}
+                      </td>
+                      <td className={styles.monoCell}>
+                        {ticket.ttrMinutes != null ? fmtMinutes(ticket.ttrMinutes) : '-'}
+                      </td>
+                      <td className={styles.monoCell}>{fmtNumber(ticket.points, 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {filteredMemberTickets.length > 100 && <p className={styles.sectionNote}>Menampilkan 100 tiket pertama.</p>}
         </section>
       )}
 
