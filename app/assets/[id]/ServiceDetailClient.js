@@ -1,7 +1,7 @@
 'use client';
 import CapacityInput from '@/components/CapacityInput';
 import {isBandwidthField,isPlaceholderField} from '@/lib/services/fields';
-import {isColocation,isDarkFiber,isNonCapacityProduct,isPairField,isSpaceField,readPairCount,readSpaceU} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isIonCloud,isNonCapacityProduct,isPairField,isSpaceField,isLotField,readPairCount,readSpaceU,readLotCount} from '@/lib/services/productUnits';
 
 
 import { useState, useEffect } from 'react';
@@ -157,12 +157,13 @@ export default function ServiceDetailClient({ service, session, templates = [] }
   });
   const editTemplate = templates.find(template => Number(template.id) === Number(editData.templateId)) || service.template;
   // Internal bookkeeping keys are not product parameters; capacity has its own row below.
-  const serviceBandwidthMbps = (isDarkFiber(service.template) || isColocation(service.template) || isNonCapacityProduct(service.template)) ? null : readServiceBandwidthMbps(service);
+  const serviceBandwidthMbps = (isDarkFiber(service.template) || isColocation(service.template) || isIonCloud(service.template) || isNonCapacityProduct(service.template)) ? null : readServiceBandwidthMbps(service);
   const servicePairCount = isDarkFiber(service.template) ? (readPairCount(service) ?? null) : null;
   const serviceSpaceU = isColocation(service.template) ? (readSpaceU(service) ?? null) : null;
+  const serviceLotCount = isIonCloud(service.template) ? (readLotCount(service) ?? null) : null;
   const parameterEntries = Object.entries(service.customData && typeof service.customData === 'object' ? service.customData : {})
     .filter(([key]) => !INTERNAL_PARAMETER_KEYS.has(String(key).trim().toLowerCase()))
-    .filter(([key]) => !isBandwidthField(key) && !isPairField(key) && !(isColocation(service.template) && isSpaceField(key)));
+    .filter(([key]) => !isBandwidthField(key) && !isPairField(key) && !(isColocation(service.template) && isSpaceField(key)) && !(isIonCloud(service.template) && isLotField(key)));
 
   const [mounted, setMounted] = useState(false);
   const [hints, setHints] = useState({ locations: [], devices: [], ports: [] });
@@ -306,7 +307,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
 
   const templateFields = editTemplate?.fields ? (typeof editTemplate.fields === 'string' ? JSON.parse(editTemplate.fields) : editTemplate.fields) : [];
   // Bandwidth/pair/space fields are edited through the capacity control, not as duplicate product inputs.
-  const editableTemplateFields = templateFields.filter(f=>!isPlaceholderField(f.name)&&!isBandwidthField(f.name)&&!isPairField(f.name)&&!(isColocation(editTemplate)&&isSpaceField(f.name)));
+  const editableTemplateFields = templateFields.filter(f=>!isPlaceholderField(f.name)&&!isBandwidthField(f.name)&&!isPairField(f.name)&&!(isColocation(editTemplate)&&isSpaceField(f.name))&&!(isIonCloud(editTemplate)&&isLotField(f.name)));
 
   const handleDelete = async () => {
     if (!confirm('Are you absolutely sure you want to delete this service and clear all topology records?')) return;
@@ -427,7 +428,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
 
           {activeTab === 'parameters' && (
             <div className="bg-white-card scale-in ui-static-239a0228f6" >
-              {serviceBandwidthMbps != null || servicePairCount != null || serviceSpaceU != null || parameterEntries.length > 0 ? (
+              {serviceBandwidthMbps != null || servicePairCount != null || serviceSpaceU != null || serviceLotCount != null || parameterEntries.length > 0 ? (
                 <div className="ui-static-af81cc4264" style={{display: 'flex', flexDirection: 'column'}}>
                    {servicePairCount != null && (
                      <div>
@@ -439,6 +440,12 @@ export default function ServiceDetailClient({ service, session, templates = [] }
                      <div>
                         <div className="ui-static-ecd350dcb3" style={{textTransform: 'uppercase'}}>Space (U)</div>
                         <div className="ui-static-1d732f7131">{formatCustomValue(serviceSpaceU)} U</div>
+                     </div>
+                   )}
+                   {serviceLotCount != null && (
+                     <div>
+                        <div className="ui-static-ecd350dcb3" style={{textTransform: 'uppercase'}}>Jumlah LOT</div>
+                        <div className="ui-static-1d732f7131">{formatCustomValue(serviceLotCount)} LOT</div>
                      </div>
                    )}
                    {serviceBandwidthMbps != null && (
@@ -791,9 +798,9 @@ export default function ServiceDetailClient({ service, session, templates = [] }
 
                {!isNonCapacityProduct(editTemplate) ? (
                <div className="ui-static-3e8220669e" >
-                 <CapacityInput id="edit-service-capacity" label={isColocation(editTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(editTemplate)?'pair':isColocation(editTemplate)?'U':'Gbps'} min={isColocation(editTemplate)?1:undefined} value={isDarkFiber(editTemplate)?editData.customData.pairCount??readPairCount(service)??1:isColocation(editTemplate)?editData.customData.spaceU??editData.customData.Colocation??readSpaceU(service)??'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))==null?'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))/1000} onChange={e=>setEditData({...editData,customData:{...editData.customData,...(isDarkFiber(editTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(editTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?null:Number(e.target.value)*1000})}})}/>
+                 <CapacityInput id="edit-service-capacity" label={isColocation(editTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(editTemplate)?'pair':isColocation(editTemplate)?'U':isIonCloud(editTemplate)?'LOT':'Gbps'} min={isColocation(editTemplate)||isIonCloud(editTemplate)?1:undefined} value={isDarkFiber(editTemplate)?editData.customData.pairCount??readPairCount(service)??1:isColocation(editTemplate)?editData.customData.spaceU??editData.customData.Colocation??readSpaceU(service)??'':isIonCloud(editTemplate)?editData.customData.lotCount??editData.customData.LOT??readLotCount(service)??'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))==null?'':(Object.hasOwn(editData.customData,'bandwidthMbps')?editData.customData.bandwidthMbps:readServiceBandwidthMbps(service))/1000} onChange={e=>setEditData({...editData,customData:{...editData.customData,...(isDarkFiber(editTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(editTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:isIonCloud(editTemplate)?{lotCount:e.target.value===''?'':Number(e.target.value),LOT:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?null:Number(e.target.value)*1000})}})}/>
 
-                 <small>{isColocation(editTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':'Isi kapasitas saat ini sebelum membuat tiket Upgrade/Downgrade jika data lama belum memiliki satuan yang jelas.'}</small>
+                 <small>{isColocation(editTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':isIonCloud(editTemplate)?'Isi jumlah LOT layanan ION CLOUD (contoh: 1, 2, 4).':'Isi kapasitas saat ini sebelum membuat tiket Upgrade/Downgrade jika data lama belum memiliki satuan yang jelas.'}</small>
                  {String(editTemplate?.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === 'OPENPORT' && <small>OPEN PORT minimal 10 Gbps.</small>}
                </div>
                ) : (

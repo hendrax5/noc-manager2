@@ -1,5 +1,5 @@
 'use client';
-import { isColocation, isDarkFiber, isNonCapacityProduct, readPairCount, readSpaceU } from '@/lib/services/productUnits';
+import { isColocation, isDarkFiber, isIonCloud, isNonCapacityProduct, readLotCount, readPairCount, readSpaceU } from '@/lib/services/productUnits';
 import Link from 'next/link';
 import { getServiceCid } from '@/lib/services/cid';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
@@ -39,11 +39,15 @@ export default function CustomerServiceList({ customer, services, canManage, onE
           ? readSpaceU(service) === null
             ? 'Belum diisi'
             : readSpaceU(service) + ' U'
-          : isNonCapacityProduct(service.template)
-            ? '—'
-            : bandwidth === null
+          : isIonCloud(service.template)
+            ? readLotCount(service) === null
               ? 'Belum diisi'
-              : Number(bandwidth / 1000).toLocaleString('id-ID', { maximumFractionDigits: 9 }) + ' Gbps',
+              : readLotCount(service) + ' LOT'
+            : isNonCapacityProduct(service.template)
+              ? '—'
+              : bandwidth === null
+                ? 'Belum diisi'
+                : Number(bandwidth / 1000).toLocaleString('id-ID', { maximumFractionDigits: 9 }) + ' Gbps',
       <span
         key="status"
         className={`${styles.status} ${

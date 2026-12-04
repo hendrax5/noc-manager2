@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { formatCustomerId } from '@/lib/customers/identity';
 import { suggestCustomerForCircuitSource } from '@/lib/customers/duplicateDetection';
 import { getServiceCid } from '@/lib/services/cid';
-import { isColocation, isDarkFiber, isNonCapacityProduct, readPairCount, readSpaceU } from '@/lib/services/productUnits';
+import { isColocation, isDarkFiber, isIonCloud, isNonCapacityProduct, readLotCount, readPairCount, readSpaceU } from '@/lib/services/productUnits';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
 import { minimumBandwidthGbps } from '@/lib/services/productBandwidth';
 import CapacityInput from '@/components/CapacityInput';
@@ -28,6 +28,7 @@ function capabilityPayload(capacity, template) {
   if (value === null || !Number.isFinite(value)) return {};
   if (isDarkFiber(template)) return { pairCount: value };
   if (isColocation(template)) return { spaceU: value };
+  if (isIonCloud(template)) return { lotCount: value };
   return { bandwidthMbps: Math.round(value * 1e6) / 1e3 };
 }
 
@@ -180,6 +181,7 @@ export default function SapCircuitsClient({
   const activeTemplate = creatingService ? selectedTemplate : target?.template;
   const fiber = isDarkFiber(activeTemplate);
   const colo = isColocation(activeTemplate);
+  const cloud = isIonCloud(activeTemplate);
   const nonCap = isNonCapacityProduct(activeTemplate);
 
   const fallbackCompany =
@@ -198,6 +200,7 @@ export default function SapCircuitsClient({
   const batchTemplate = templates.find((template) => template.id === Number(batchDraft.templateId));
   const batchFiber = isDarkFiber(batchTemplate);
   const batchColo = isColocation(batchTemplate);
+  const batchCloud = isIonCloud(batchTemplate);
   const batchNonCap = isNonCapacityProduct(batchTemplate);
 
   const singleSuggestions = useMemo(
@@ -275,7 +278,9 @@ export default function SapCircuitsClient({
         ? readPairCount(service) ?? ''
         : isColocation(service.template)
           ? readSpaceU(service) ?? ''
-          : gbpsLabel(readServiceBandwidthMbps(service))
+          : isIonCloud(service.template)
+            ? readLotCount(service) ?? ''
+            : gbpsLabel(readServiceBandwidthMbps(service))
       : '';
     setDraft((current) => ({
       ...current,
@@ -740,8 +745,8 @@ export default function SapCircuitsClient({
                     <CapacityInput
                       id="mapping-new-capacity"
                       label={colo ? 'Space' : 'Kapasitas'}
-                      unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
-                      min={fiber || colo ? 1 : minimumBandwidthGbps(selectedTemplate)}
+                      unit={fiber ? 'pair' : colo ? 'U' : cloud ? 'LOT' : 'Gbps'}
+                      min={fiber || colo || cloud ? 1 : minimumBandwidthGbps(selectedTemplate)}
                       required
                       value={draft.capacity}
                       onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
@@ -775,9 +780,9 @@ export default function SapCircuitsClient({
                   {!nonCap && (
                     <CapacityInput
                       id="mapping-existing-capacity"
-                      label={fiber ? 'Kapasitas (pair)' : colo ? 'Space (U)' : 'Kapasitas (Gbps)'}
-                      unit={fiber ? 'pair' : colo ? 'U' : 'Gbps'}
-                      min={fiber || colo ? 1 : 0}
+                      label={fiber ? 'Kapasitas (pair)' : colo ? 'Space (U)' : cloud ? 'Kapasitas (LOT)' : 'Kapasitas (Gbps)'}
+                      unit={fiber ? 'pair' : colo ? 'U' : cloud ? 'LOT' : 'Gbps'}
+                      min={fiber || colo || cloud ? 1 : 0}
                       value={draft.capacity}
                       onChange={(e) => setDraft({ ...draft, capacity: e.target.value })}
                     />
@@ -961,8 +966,8 @@ export default function SapCircuitsClient({
                 <CapacityInput
                   id="batch-capacity"
                   label={batchColo ? 'Space' : 'Kapasitas'}
-                  unit={batchFiber ? 'pair' : batchColo ? 'U' : 'Gbps'}
-                  min={batchFiber || batchColo ? 1 : minimumBandwidthGbps(batchTemplate)}
+                  unit={batchFiber ? 'pair' : batchColo ? 'U' : batchCloud ? 'LOT' : 'Gbps'}
+                  min={batchFiber || batchColo || batchCloud ? 1 : minimumBandwidthGbps(batchTemplate)}
                   required
                   value={batchDraft.capacity}
                   onChange={(e) => setBatchDraft((b) => ({ ...b, capacity: e.target.value }))}

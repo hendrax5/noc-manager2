@@ -1,6 +1,6 @@
 'use client';
 import CapacityInput from '@/components/CapacityInput';
-import {isColocation,isDarkFiber,isNonCapacityProduct,isPairField,isSpaceField,nonCapacityData,readPairCount} from '@/lib/services/productUnits';
+import {isColocation,isDarkFiber,isIonCloud,isNonCapacityProduct,isPairField,isSpaceField,isLotField,nonCapacityData,readPairCount} from '@/lib/services/productUnits';
 
 
 import {minimumBandwidthGbps} from '@/lib/services/productBandwidth';
@@ -51,7 +51,7 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
   const selectedTemplate = templates.find(t => t.id === parseInt(formData.templateId));
   const dynamicFields = selectedTemplate && selectedTemplate.fields ? (typeof selectedTemplate.fields === 'string' ? JSON.parse(selectedTemplate.fields) : selectedTemplate.fields) : [];
 
-  useEffect(()=>{if(isNonCapacityProduct(selectedTemplate)){setCustomData(d=>nonCapacityData(selectedTemplate,d));return;}if(isDarkFiber(selectedTemplate))setCustomData(d=>({...d,pairCount:readPairCount({customData:d})??1}));if(minimumBandwidthGbps(selectedTemplate)===10&&!(Number(customData.bandwidthMbps)>=10000))setCustomData(d=>({...d,bandwidthMbps:10000}));},[formData.templateId]);
+  useEffect(()=>{if(isNonCapacityProduct(selectedTemplate)){setCustomData(d=>nonCapacityData(selectedTemplate,d));return;}if(isDarkFiber(selectedTemplate))setCustomData(d=>({...d,pairCount:readPairCount({customData:d})??1}));if(isIonCloud(selectedTemplate))setCustomData(d=>{const next={...d};delete next.bandwidthMbps;return next;});if(minimumBandwidthGbps(selectedTemplate)===10&&!(Number(customData.bandwidthMbps)>=10000))setCustomData(d=>({...d,bandwidthMbps:10000}));},[formData.templateId]);
   const handleHopChange = (index, field, value) => {
     const newHops = [...hops];
     newHops[index][field] = value;
@@ -184,8 +184,8 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
                   <small>Digunakan untuk menautkan trouble dan laporan SLA per layanan.</small>
                 </div>
                 {!isNonCapacityProduct(selectedTemplate)?<div>
-                  <CapacityInput id="service-capacity" label={isColocation(selectedTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(selectedTemplate)?'pair':isColocation(selectedTemplate)?'U':'Gbps'} min={isDarkFiber(selectedTemplate)||isColocation(selectedTemplate)?1:minimumBandwidthGbps(selectedTemplate)} value={isDarkFiber(selectedTemplate)?customData.pairCount??1:isColocation(selectedTemplate)?customData.spaceU??customData.Colocation??'':customData.bandwidthMbps==null?'':customData.bandwidthMbps/1000} onChange={e=>setCustomData({...customData,...(isDarkFiber(selectedTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(selectedTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?'':Number(e.target.value)*1000})})}/>
-                  <small>{isColocation(selectedTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':'Kapasitas awal untuk Inventory. Kapasitas tujuan dapat dilengkapi pada tiket instalasi.'}</small>
+                  <CapacityInput id="service-capacity" label={isColocation(selectedTemplate)?'Space':'Kapasitas'} unit={isDarkFiber(selectedTemplate)?'pair':isColocation(selectedTemplate)?'U':isIonCloud(selectedTemplate)?'LOT':'Gbps'} min={isDarkFiber(selectedTemplate)||isColocation(selectedTemplate)||isIonCloud(selectedTemplate)?1:minimumBandwidthGbps(selectedTemplate)} value={isDarkFiber(selectedTemplate)?customData.pairCount??1:isColocation(selectedTemplate)?customData.spaceU??customData.Colocation??'':isIonCloud(selectedTemplate)?customData.lotCount??customData.LOT??'':customData.bandwidthMbps==null?'':customData.bandwidthMbps/1000} onChange={e=>setCustomData({...customData,...(isDarkFiber(selectedTemplate)?{pairCount:e.target.value===''?'':Number(e.target.value)}:isColocation(selectedTemplate)?{spaceU:e.target.value===''?'':Number(e.target.value),Colocation:e.target.value===''?'':Number(e.target.value)}:isIonCloud(selectedTemplate)?{lotCount:e.target.value===''?'':Number(e.target.value),LOT:e.target.value===''?'':Number(e.target.value)}:{bandwidthMbps:e.target.value===''?'':Number(e.target.value)*1000})})}/>
+                  <small>{isColocation(selectedTemplate)?'Isi space rack dalam satuan U (contoh: 1, 20, 42).':isIonCloud(selectedTemplate)?'Isi jumlah LOT layanan ION CLOUD (contoh: 1, 2, 4).':'Kapasitas awal untuk Inventory. Kapasitas tujuan dapat dilengkapi pada tiket instalasi.'}</small>
                 </div>:<div><small>Produk pengadaan / managed service tidak memerlukan input kapasitas.</small></div>}
               </div>
             </div>
@@ -204,7 +204,7 @@ export default function ServiceForm({ session, customers, templates, ticketSetup
                 </div>
               ) : (
                 <div className="ui-static-92254f43e7" style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))'}}>
-                  {dynamicFields.filter(f=>!isBandwidthField(f.name)&&!isPlaceholderField(f.name)&&!isPairField(f.name)&&!(isColocation(selectedTemplate)&&isSpaceField(f.name))).map((f, i) => (
+                  {dynamicFields.filter(f=>!isBandwidthField(f.name)&&!isPlaceholderField(f.name)&&!isPairField(f.name)&&!(isColocation(selectedTemplate)&&isSpaceField(f.name))&&!(isIonCloud(selectedTemplate)&&isLotField(f.name))).map((f, i) => (
                     <div key={i} className="bg-white-card ui-static-cb39be5cc9" >
                       <label className="ui-static-98c683fce1" style={{display: 'block'}}>{f.name}</label>
                       <input 

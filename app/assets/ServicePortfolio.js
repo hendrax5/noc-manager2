@@ -63,7 +63,8 @@ export default function ServicePortfolio({
   }, [filters.query, filters.status, filters.company, filters.detailTemplateId, filters.page, filters.onlyUnknown, retry]);
 
   const unknownPairTotal = view ? view.groups.reduce((n, g) => n + (g.unknownPairCount || 0), 0) : 0;
-  const unknownCapacityTotal = view ? (view.unknownBandwidthCount || 0) + unknownPairTotal : 0;
+  const unknownLotTotal = view ? view.groups.reduce((n, g) => n + (g.unknownLotCount || 0), 0) : 0;
+  const unknownCapacityTotal = view ? (view.unknownBandwidthCount || 0) + unknownPairTotal + unknownLotTotal : 0;
   const hasAnyHygieneIssue =
     duplicateCount > 0 ||
     (unlinkedCidCount ?? 0) > 0 ||
@@ -74,7 +75,7 @@ export default function ServicePortfolio({
 
   const displayedDetails = view
     ? filters.onlyUnknown
-      ? view.details.filter((s) => (s.unit === 'rack' || s.unit === 'none' ? false : s.unit === 'pair' ? s.pairCount === null : s.bandwidthGbps === null))
+      ? view.details.filter((s) => (s.unit === 'rack' || s.unit === 'none' ? false : s.unit === 'pair' ? s.pairCount === null : s.unit === 'lot' ? s.lotCount === null : s.bandwidthGbps === null))
       : view.details
     : [];
 
@@ -273,11 +274,15 @@ export default function ServicePortfolio({
                             ? g.unknownPairCount === g.circuitCount
                               ? 'Belum diketahui'
                               : g.totalPairs + ' pair'
-                            : g.unknownBandwidthCount === g.circuitCount
-                              ? 'Belum diketahui'
-                              : gbps(g.knownBandwidthGbps)}
+                            : g.unit === 'lot'
+                              ? g.unknownLotCount === g.circuitCount
+                                ? 'Belum diketahui'
+                                : g.totalLots + ' LOT'
+                              : g.unknownBandwidthCount === g.circuitCount
+                                ? 'Belum diketahui'
+                                : gbps(g.knownBandwidthGbps)}
                     </td>
-                    <td>{g.unit === 'rack' || g.unit === 'none' ? 0 : g.unit === 'pair' ? g.unknownPairCount : g.unknownBandwidthCount}</td>
+                    <td>{g.unit === 'rack' || g.unit === 'none' ? 0 : g.unit === 'pair' ? g.unknownPairCount : g.unit === 'lot' ? g.unknownLotCount : g.unknownBandwidthCount}</td>
                     <td>
                       <button
                         type="button"
@@ -355,9 +360,13 @@ export default function ServicePortfolio({
                             ? s.pairCount === null
                               ? 'Belum diketahui'
                               : s.pairCount + ' pair'
-                            : s.bandwidthGbps === null
-                              ? 'Belum diketahui'
-                              : gbps(s.bandwidthGbps)}
+                            : s.unit === 'lot'
+                              ? s.lotCount === null
+                                ? 'Belum diketahui'
+                                : s.lotCount + ' LOT'
+                              : s.bandwidthGbps === null
+                                ? 'Belum diketahui'
+                                : gbps(s.bandwidthGbps)}
                     </td>
                     <td>{s.status}</td>
                   </tr>
