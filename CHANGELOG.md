@@ -10,6 +10,12 @@ where practical. The rules for adding entries live in
 
 ## [Unreleased]
 
+## [3.24.1] - 2026-12-05
+
+### Changed
+
+- **Satuan kapasitas `LOT` tunggal untuk produk `ION CLOUD`.** Formulir tiket (Instalasi & Pekerjaan Layanan), pembuatan/edit layanan di `/assets`, ringkasan aset, portofolio (`unit: 'lot'`, `totalLots`), dan penautan CID kini memakai `LOT` sebagai satu-satunya input kapasitas untuk `ION CLOUD` tanpa meminta input ganda `Kapasitas (Gbps)` maupun menampilkan field `LOT` duplikat. Operasi `Upgrade`/`Downgrade` menghitung perubahan berdasarkan jumlah `LOT` dan `BOD` diblokir untuk produk bersatuan `LOT`.
+
 ## [3.24.0] - 2026-11-26
 
 ### Added
@@ -649,7 +655,8 @@ where practical. The rules for adding entries live in
 - **Next.js Build Process**
   - Added `getServerSession` security verification on `/meetings/new` page to force dynamic rendering and resolve local build connection issues caused by database queries on static paths.
 
-[Unreleased]: https://github.com/hendrax5/noc-manager2/compare/v3.24.0...HEAD
+[Unreleased]: https://github.com/hendrax5/noc-manager2/compare/v3.24.1...HEAD
+[3.24.1]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.24.1
 [3.24.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.24.0
 [3.21.0]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.21.0
 [3.20.4]: https://github.com/hendrax5/noc-manager2/releases/tag/v3.20.4
