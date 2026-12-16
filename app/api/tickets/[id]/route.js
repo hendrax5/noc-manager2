@@ -30,6 +30,7 @@ import { canAccessPersonalTicket } from "@/lib/tickets/personalCategories";
 import { assertServicesRecovered } from "@/lib/tickets/serviceRecovery";
 import { classificationFieldsChanged, affectedServicesChanged, prepareTicketClassification, TicketClassificationError } from "@/lib/tickets/workClassification";
 import { activateDueServices, syncPlannedActivation, clearPlannedActivation } from "@/lib/services/rfsActivation";
+import { trackTicketOwnership } from "@/lib/tickets/ownership";
 
 export async function PATCH(req, { params }) {
   try {
@@ -453,6 +454,7 @@ export async function PATCH(req, { params }) {
         ...(logs.length > 0 ? { historyLogs: { create: logs } } : {}),
       },
     });
+    await trackTicketOwnership(tx, oldTicket, { ...ticket, purpose: oldTicket.purpose });
 
     if (phaseCount && body.assigneeId === null) await tx.ticketPhaseExecution.updateMany({where:{ticketId:id,state:{not:'Completed'}},data:{assigneeId:null}});
     const resolvedChange = ticketData.serviceChange || effectiveTicket.serviceChange;

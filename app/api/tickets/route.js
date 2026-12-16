@@ -21,6 +21,7 @@ import { createTicketPointsLog } from "@/lib/tickets/points";
 import { linkKnownCircuit } from '@/lib/services/circuitAssets';
 import { archiveAttachments } from '@/lib/integration/driveBackground';
 import { activateDueServices, syncPlannedActivation } from '@/lib/services/rfsActivation';
+import { trackTicketOwnership } from '@/lib/tickets/ownership';
 
 function generateTrackingId() {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -172,6 +173,7 @@ export async function POST(req) {
     });
 
       if(body.installation&&classification.serviceIds?.[0]){const circuit=await tx.service.findUnique({where:{id:classification.serviceIds[0]},select:{customerId:true}});await tx.customerPickerUse.create({data:{userId,customerId:circuit.customerId,ticketId:created.id}});}
+      await trackTicketOwnership(tx, null, { ...created, purpose: classification.data.purpose || "Work" });
       await syncBodWindow(tx,created);
       if (phasesEnabled && created.assigneeId) {
         const assigned = await tx.user.findUnique({where:{id:created.assigneeId},select:{roleId:true}});

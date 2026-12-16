@@ -9,6 +9,7 @@ import MyPointsCard from "@/components/MyPointsCard";
 import { isPersonalCategoryName } from "@/lib/tickets/personalCategories";
 import { normalizeStatus } from "@/lib/tickets/status";
 import styles from "./dashboard.module.css";
+import TeamQueuePanel from "./TeamQueuePanel";
 
 const CATEGORY_ACCENTS = [
   "var(--ui-info)",
@@ -68,6 +69,7 @@ export default function DashboardClient({
   finalScope,
   workType = "",
   allowedScopes = ["me"],
+  canMonitorTeam = false,
 
   // Workspace / KPI metrics
   totalNewTickets = 0,
@@ -134,7 +136,7 @@ export default function DashboardClient({
     if (requestedTab && availableTabs.some((t) => t.id === requestedTab)) {
       setActiveTab(requestedTab);
     }
-  }, [requestedTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [requestedTab]);
 
   const currentTab = availableTabs.some((t) => t.id === activeTab)
     ? activeTab
@@ -406,6 +408,8 @@ export default function DashboardClient({
               </div>
             </section>
           )}
+
+          {canMonitorTeam && <TeamQueuePanel />}
 
           <div className={styles.queueGrid}>
             {/* Left: My Follow-Ups Focus Queue */}

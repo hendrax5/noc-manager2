@@ -12,6 +12,7 @@ import { notifyTicketEvent, collectTicketNotifyEmails } from "@/lib/notify";
 import { dispatchIntegrationWebhook } from "@/lib/integration/webhooks";
 import { archiveAttachments } from "@/lib/integration/driveBackground";
 import { replyPointsLog } from "@/lib/tickets/points";
+import { trackTicketOwnership } from "@/lib/tickets/ownership";
 
 export async function POST(req, { params }) {
   try {
@@ -187,6 +188,7 @@ export async function POST(req, { params }) {
         where: { id: ticketId },
         data: ticketUpdateData,
       });
+      await trackTicketOwnership(tx, { ...changedTicket, ...ticket, purpose: purposeTicket.purpose }, { ...changedTicket, purpose: purposeTicket.purpose });
       if((enabled || phaseCount) && newAssigneeId!==ticket.assigneeId)await syncWorkflowAssignee(tx,changedTicket,userId);
       if (replyCustomData && Object.keys(replyCustomData).length > 0) {
         await tx.ticketHistory.create({

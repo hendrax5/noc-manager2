@@ -824,3 +824,33 @@
     width: 100%;
   }
 }
+
+/* Team queue inside Antrean & Shift. */
+.teamSection { margin-top: var(--ui-space-5); }
+.teamToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-4); margin-bottom: var(--ui-space-3); }
+.teamSearch { flex: 1 1 16rem; max-width: 24rem; min-width: 0; }
+.teamMember { padding: var(--ui-space-4) 0; border-top: var(--ui-hairline) solid var(--ui-line); }
+.teamMemberHead { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-space-3); }
+.teamMemberMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-space-2); }
+.teamName { margin: 0; font-size: var(--ui-type-body); font-weight: 700; color: var(--ui-ink); overflow-wrap: anywhere; }
+.teamDept, .teamShift, .teamCount, .teamNote { font-size: var(--ui-type-sm); color: var(--ui-muted); }
+.teamCount { margin-left: auto; white-space: nowrap; }
+.teamNote { margin: 0; overflow-wrap: anywhere; }
+.teamError { margin: var(--ui-space-3) 0; padding: var(--ui-space-3); border: 1px solid var(--ui-danger); border-radius: var(--ui-radius); color: var(--ui-ink); background: var(--ui-subtle); }
+.teamList { display: flex; flex-direction: column; gap: var(--ui-space-3); list-style: none; margin: var(--ui-space-3) 0 0; padding: 0; }
+.teamItem { min-width: 0; padding: var(--ui-space-3); border: var(--ui-hairline) solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-subtle); }
+.teamItem .trackingCode { overflow-wrap: anywhere; }
+.teamItem .queueTitle { margin-top: var(--ui-space-1); }
+.teamWhen { display: flex; flex-wrap: wrap; gap: var(--ui-space-1) var(--ui-space-4); margin-top: var(--ui-space-2); font-size: var(--ui-type-sm); font-variant-numeric: tabular-nums; }
+.teamWhen strong { color: var(--ui-ink); font-weight: 600; }
+.workTime { white-space: nowrap; font-family: var(--ui-mono); font-size: var(--ui-type-sm); font-variant-numeric: tabular-nums; }
+.teamToggle { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--ui-space-3); border: var(--ui-hairline) solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-surface); color: var(--ui-accent); font-size: var(--ui-type-sm); font-weight: 600; margin-top: var(--ui-space-2); }
+.teamToggle:hover { border-color: var(--ui-accent); }
+.teamToggle:disabled { cursor: not-allowed; opacity: 0.6; }
+.teamSection button:focus-visible, .teamSection a:focus-visible, .teamSection input:focus-visible, .queueList a:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .teamSection * { transition: none; } }
+@media (max-width: 640px) {
+  .teamMemberHead, .teamMemberMeta { flex-wrap: wrap; }
+  .teamCount { margin-left: 0; }
+  .teamToggle { width: 100%; }
+}

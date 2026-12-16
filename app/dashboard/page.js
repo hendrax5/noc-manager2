@@ -17,13 +17,12 @@ export default async function DashboardPage({ searchParams }) {
   const session = await getServerSession(authOptions);
   const resolvedParams = await searchParams;
 
+  const config = await getAppConfig();
   const isAdminOrManager = session?.user?.role === 'Admin' || session?.user?.permissions?.includes('view_reports') || session?.user?.permissions?.includes('view_all_tickets') || session?.user?.permissions?.includes('view_live_ops');
   const isCS = session?.user?.department?.includes('CS') || session?.user?.department?.toLowerCase().includes('customer');
   const hasGlobalAccess = isAdminOrManager || isCS || session?.user?.permissions?.includes('view_all_tickets');
   const hasSkyViewAccess = session?.user?.role === 'Admin' || session?.user?.permissions?.includes('view_live_ops') || session?.user?.permissions?.includes('view_reports');
 
-  // Retrieve department configuration
-  const config = await getAppConfig();
   const userDept = session?.user?.department || "General";
   const deptConfig = config.dashboardDeptConfig?.[userDept] || {};
 
@@ -35,12 +34,12 @@ export default async function DashboardPage({ searchParams }) {
   const showMyFollowups = activeWidgets.includes("my_followups");
   const showShifts = activeWidgets.includes("shifts");
   const showCharts = activeWidgets.includes("charts");
+  const canMonitorTeam = ["Admin", "Manager"].includes(session?.user?.role);
 
   // Resolve scope overrides
   const defaultScopeOverride = deptConfig.defaultScope || (hasGlobalAccess ? 'all' : 'me');
   const selectedScope = resolvedParams?.scope || defaultScopeOverride;
 
-  // Resolve allowed scopes for security
   const allowedScopes = ['me'];
   if (hasGlobalAccess || deptConfig.defaultScope === 'all') {
     allowedScopes.push('all');
@@ -147,6 +146,7 @@ export default async function DashboardPage({ searchParams }) {
         finalScope={finalScope}
         workType={workType}
         allowedScopes={allowedScopes}
+        canMonitorTeam={canMonitorTeam}
         
         // Workspace metrics
         totalNewTickets={totals.new}
