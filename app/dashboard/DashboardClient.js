@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { WORK_TYPES, WORK_TYPE_LABELS } from "@/lib/tickets/workClassification";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LiveOpsBoard from "./LiveOpsBoard";
 import DashboardCharts from "./DashboardCharts";
@@ -63,7 +63,10 @@ function priorityBadgeStyle(priority) {
   return { pill: styles.pillSuccess, dot: "var(--ui-success)" };
 }
 
+const PREFS_STORAGE_KEY = "noc_dashboard_prefs_v1";
+
 export default function DashboardClient({
+  alertsSlot = null,
   session,
   hasSkyViewAccess,
   finalScope,
@@ -109,11 +112,67 @@ export default function DashboardClient({
   const [nowMs, setNowMs] = useState(0);
   const [expandedPics, setExpandedPics] = useState({});
   const [expandedSlas, setExpandedSlas] = useState({});
+  const [hasAlerts, setHasAlerts] = useState(false);
+  const [prefs, setPrefs] = useState({
+    showAlerts: false,
+    showOpsDock: false,
+    compactKpi: false,
+    hiddenPanels: {},
+  });
+  const alertsMeasureRef = useRef(null);
 
   useEffect(() => {
     setMounted(true);
     setNowMs(Date.now());
+    try {
+      const saved = window.localStorage.getItem(PREFS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object") {
+          setPrefs((prev) => ({
+            ...prev,
+            showAlerts: Boolean(parsed.showAlerts),
+            showOpsDock: Boolean(parsed.showOpsDock),
+            compactKpi: Boolean(parsed.compactKpi),
+            hiddenPanels:
+              parsed.hiddenPanels && typeof parsed.hiddenPanels === "object"
+                ? parsed.hiddenPanels
+                : {},
+          }));
+        }
+      }
+    } catch {
+      // Ignore malformed localStorage preferences
+    }
   }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    setHasAlerts(Boolean(alertsMeasureRef.current && alertsMeasureRef.current.childElementCount > 0));
+  }, [mounted, alertsSlot]);
+
+  const updatePrefs = (updater) => {
+    setPrefs((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
+      try {
+        window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const isHidden = (key) => Boolean(prefs.hiddenPanels?.[key]);
+  const togglePanel = (key) => {
+    updatePrefs((prev) => ({
+      ...prev,
+      hiddenPanels: { ...prev.hiddenPanels, [key]: !prev.hiddenPanels?.[key] },
+    }));
+  };
+  const restoreAllPanels = () => {
+    updatePrefs((prev) => ({ ...prev, hiddenPanels: {} }));
+  };
 
   const showQueueTab = showKPIs || showMyFollowups || showShifts;
   const showAnalyticsTab = showCategoryMonitor || showCharts;
@@ -217,8 +276,49 @@ export default function DashboardClient({
     setExpandedSlas((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const hiddenDockCount =
+    (canMonitorTeam && showLiveOps ? 1 : 0) +
+    (session?.user?.id ? 1 : 0) +
+    1; // Today's Pulse (+ Weekly Shifts)
+
+  const hiddenPanelList = [
+    ...(showKPIs && isHidden("kpi") ? [{ key: "kpi", label: "KPI Strip" }] : []),
+    ...(showMyFollowups && isHidden("followups") ? [{ key: "followups", label: "My Follow-Ups" }] : []),
+    ...(showCategoryMonitor && isHidden("categoryMonitor") ? [{ key: "categoryMonitor", label: "Job Category Monitor" }] : []),
+    ...(showCharts && isHidden("charts") ? [{ key: "charts", label: "Grafik Operasional" }] : []),
+  ];
+
   return (
     <div className={styles.workspace}>
+      {/* Collapsible BOD & RFS Alert Strip (hidden by default when alerts exist) */}
+      {alertsSlot && (
+        <>
+          {hasAlerts && (
+            <div className={styles.alertBar} role="region" aria-label="Ringkasan reminder BOD dan RFS">
+              <span className={styles.alertBarLabel}>
+                <span className={`${styles.pill} ${styles.pillWarning}`}>Perhatian</span>
+                <span>Ada reminder BOD / RFS Overdue aktif</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => updatePrefs((prev) => ({ ...prev, showAlerts: !prev.showAlerts }))}
+                aria-expanded={prefs.showAlerts}
+                className={styles.ghostToggleBtn}
+              >
+                {prefs.showAlerts ? "Sembunyikan Detail ▲" : "Tampilkan Detail ▼"}
+              </button>
+            </div>
+          )}
+          <div
+            ref={alertsMeasureRef}
+            className={styles.alertDrawer}
+            hidden={!prefs.showAlerts}
+          >
+            {alertsSlot}
+          </div>
+        </>
+      )}
+
       {/* Calm Shift Header */}
       <header className={styles.shiftHeader}>
         <div className={styles.identity}>
@@ -316,26 +416,70 @@ export default function DashboardClient({
       {/* Fallback MyPointsCard when Queue tab is disabled by dept config */}
       {!showQueueTab && session?.user?.id && <MyPointsCard userId={session.user.id} />}
 
-      {/* Clean Segmented Sub-Navigation */}
-      {availableTabs.length > 1 && (
-        <nav className={styles.subNav} role="tablist" aria-label="Tampilan dashboard">
-          {availableTabs.map((tab) => {
-            const isActive = currentTab === tab.id;
-            return (
+      {/* Clean Segmented Sub-Navigation + Variant A Ops Dock Toggle */}
+      {(availableTabs.length > 1 || currentTab === "queue" || hiddenPanelList.length > 0) && (
+        <div className={styles.subNavRow}>
+          {availableTabs.length > 1 && (
+            <nav className={styles.subNav} role="tablist" aria-label="Tampilan dashboard">
+              {availableTabs.map((tab) => {
+                const isActive = currentTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`${styles.subNavBtn} ${isActive ? styles.subNavBtnActive : ""}`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== null && <span className={styles.tabCount}>{tab.count}</span>}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          <div className={styles.dockControls}>
+            {currentTab === "queue" && showQueueTab && (
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveTab(tab.id)}
-                className={`${styles.subNavBtn} ${isActive ? styles.subNavBtnActive : ""}`}
+                onClick={() => updatePrefs((prev) => ({ ...prev, showOpsDock: !prev.showOpsDock }))}
+                aria-expanded={prefs.showOpsDock}
+                className={`${styles.ghostToggleBtn} ${prefs.showOpsDock ? styles.ghostToggleBtnActive : ""}`}
               >
-                <span>{tab.label}</span>
-                {tab.count !== null && <span className={styles.tabCount}>{tab.count}</span>}
+                {prefs.showOpsDock
+                  ? "Hide Ops Dock ✕"
+                  : `Show Ops & Shift Dock (${hiddenDockCount})`}
               </button>
-            );
-          })}
-        </nav>
+            )}
+            {hiddenPanelList.length > 0 && (
+              <button
+                type="button"
+                onClick={restoreAllPanels}
+                className={styles.ghostToggleBtn}
+              >
+                Show Hidden ({hiddenPanelList.length})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {hiddenPanelList.length > 0 && (
+        <div className={styles.hiddenRestoreBar} role="region" aria-label="Panel tersembunyi">
+          <span>Disembunyikan:</span>
+          {hiddenPanelList.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => togglePanel(item.key)}
+              className={styles.ghostToggleBtn}
+            >
+              + {item.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {/* =================================================================== */}
@@ -343,77 +487,140 @@ export default function DashboardClient({
       {/* =================================================================== */}
       {currentTab === "queue" && (
         <>
-          {showKPIs && (
-            <section className={styles.kpiStrip} aria-label="Ringkasan tiket">
-              <Link
-                href={`/tickets?statuses=New${classificationQuery}${scopeTicketsQuery}`}
-                className={styles.kpiLink}
-              >
-                <div className={styles.kpiCard}>
-                  <div className={styles.kpiLabel}>New</div>
-                  <div className={`${styles.kpiValue} ${styles.kpiDanger}`}>{totalNewTickets}</div>
-                </div>
-              </Link>
-
-              <Link
-                href={`/tickets?statuses=In+Progress${classificationQuery}${scopeTicketsQuery}`}
-                className={styles.kpiLink}
-              >
-                <div className={styles.kpiCard}>
-                  <div className={styles.kpiLabel}>In Progress</div>
-                  <div className={`${styles.kpiValue} ${styles.kpiAccent}`}>{totalInProgressTickets}</div>
-                </div>
-              </Link>
-
-              <Link
-                href={`/tickets?statuses=Waiting+Reply,Replied${classificationQuery}${scopeTicketsQuery}`}
-                className={styles.kpiLink}
-              >
-                <div className={styles.kpiCard}>
-                  <div className={styles.kpiLabel}>Pending</div>
-                  <div className={`${styles.kpiValue} ${styles.kpiWarning}`}>
-                    {totalWaitingTickets + totalRepliedTickets}
-                  </div>
-                </div>
-              </Link>
-
-              <Link
-                href={`/tickets?statuses=Resolved&date=today${classificationQuery}${scopeTicketsQuery}`}
-                className={styles.kpiLink}
-              >
-                <div className={styles.kpiCard}>
-                  <div className={styles.kpiLabel}>Resolved Today</div>
-                  <div className={`${styles.kpiValue} ${styles.kpiSuccess}`}>{todayResolvedCount}</div>
-                </div>
-              </Link>
-
-              <div className={styles.kpiCard}>
-                <div className={styles.kpiLabel}>Avg TTR</div>
-                <div className={styles.kpiValue}>
-                  {resolvedData.length === 0 ? (
-                    "N/A"
-                  ) : (
-                    <>
-                      {avgTtrObj.h > 0 && (
-                        <>
-                          {avgTtrObj.h}
-                          <span className={styles.kpiUnit}>h</span>
-                        </>
-                      )}
-                      {avgTtrObj.m}
-                      <span className={styles.kpiUnit}>m</span>
-                    </>
-                  )}
+          {showKPIs && !isHidden("kpi") && (
+            <div className={styles.kpiSection}>
+              <div className={styles.kpiHeaderRow}>
+                <span className={styles.kpiHeaderLabel}>Ringkasan Tiket</span>
+                <div className={styles.panelHeaderActions}>
+                  <button
+                    type="button"
+                    onClick={() => updatePrefs((prev) => ({ ...prev, compactKpi: !prev.compactKpi }))}
+                    className={styles.ghostToggleBtn}
+                  >
+                    {prefs.compactKpi ? "Expand KPI" : "Compact KPI"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePanel("kpi")}
+                    className={styles.ghostToggleBtn}
+                  >
+                    Hide
+                  </button>
                 </div>
               </div>
-            </section>
+
+              {prefs.compactKpi ? (
+                <section className={styles.kpiStripCompact} aria-label="Ringkasan tiket ringkas">
+                  <Link
+                    href={`/tickets?statuses=New${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiChip}
+                  >
+                    <span>New</span>
+                    <span className={styles.kpiDanger}>{totalNewTickets}</span>
+                  </Link>
+                  <Link
+                    href={`/tickets?statuses=In+Progress${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiChip}
+                  >
+                    <span>In Progress</span>
+                    <span className={styles.kpiAccent}>{totalInProgressTickets}</span>
+                  </Link>
+                  <Link
+                    href={`/tickets?statuses=Waiting+Reply,Replied${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiChip}
+                  >
+                    <span>Pending</span>
+                    <span className={styles.kpiWarning}>{totalWaitingTickets + totalRepliedTickets}</span>
+                  </Link>
+                  <Link
+                    href={`/tickets?statuses=Resolved&date=today${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiChip}
+                  >
+                    <span>Resolved Today</span>
+                    <span className={styles.kpiSuccess}>{todayResolvedCount}</span>
+                  </Link>
+                  <span className={styles.kpiChip}>
+                    <span>Avg TTR</span>
+                    <span>
+                      {resolvedData.length === 0
+                        ? "N/A"
+                        : `${avgTtrObj.h > 0 ? `${avgTtrObj.h}h ` : ""}${avgTtrObj.m}m`}
+                    </span>
+                  </span>
+                </section>
+              ) : (
+                <section className={styles.kpiStrip} aria-label="Ringkasan tiket">
+                  <Link
+                    href={`/tickets?statuses=New${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiLink}
+                  >
+                    <div className={styles.kpiCard}>
+                      <div className={styles.kpiLabel}>New</div>
+                      <div className={`${styles.kpiValue} ${styles.kpiDanger}`}>{totalNewTickets}</div>
+                    </div>
+                  </Link>
+
+                  <Link
+                    href={`/tickets?statuses=In+Progress${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiLink}
+                  >
+                    <div className={styles.kpiCard}>
+                      <div className={styles.kpiLabel}>In Progress</div>
+                      <div className={`${styles.kpiValue} ${styles.kpiAccent}`}>{totalInProgressTickets}</div>
+                    </div>
+                  </Link>
+
+                  <Link
+                    href={`/tickets?statuses=Waiting+Reply,Replied${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiLink}
+                  >
+                    <div className={styles.kpiCard}>
+                      <div className={styles.kpiLabel}>Pending</div>
+                      <div className={`${styles.kpiValue} ${styles.kpiWarning}`}>
+                        {totalWaitingTickets + totalRepliedTickets}
+                      </div>
+                    </div>
+                  </Link>
+
+                  <Link
+                    href={`/tickets?statuses=Resolved&date=today${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.kpiLink}
+                  >
+                    <div className={styles.kpiCard}>
+                      <div className={styles.kpiLabel}>Resolved Today</div>
+                      <div className={`${styles.kpiValue} ${styles.kpiSuccess}`}>{todayResolvedCount}</div>
+                    </div>
+                  </Link>
+
+                  <div className={styles.kpiCard}>
+                    <div className={styles.kpiLabel}>Avg TTR</div>
+                    <div className={styles.kpiValue}>
+                      {resolvedData.length === 0 ? (
+                        "N/A"
+                      ) : (
+                        <>
+                          {avgTtrObj.h > 0 && (
+                            <>
+                              {avgTtrObj.h}
+                              <span className={styles.kpiUnit}>h</span>
+                            </>
+                          )}
+                          {avgTtrObj.m}
+                          <span className={styles.kpiUnit}>m</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
+            </div>
           )}
 
-          {canMonitorTeam && showLiveOps && <TeamQueuePanel />}
+          {prefs.showOpsDock && canMonitorTeam && showLiveOps && <TeamQueuePanel />}
 
-          <div className={styles.queueGrid}>
-            {/* Left: My Follow-Ups Focus Queue */}
-            {showMyFollowups && (
+          <div className={prefs.showOpsDock ? styles.queueGrid : styles.queueGridSingle}>
+            {/* Left / Full Width: My Follow-Ups Focus Queue */}
+            {showMyFollowups && !isHidden("followups") && (
               <section className={styles.panel} aria-label="Fokus tindak lanjut saya">
                 <div className={styles.panelHeader}>
                   <div>
@@ -422,15 +629,24 @@ export default function DashboardClient({
                       Tiket terbuka yang saat ini di-assign ke Anda untuk segera ditindaklanjuti.
                     </p>
                   </div>
-                  {showLiveOps && (
+                  <div className={styles.panelHeaderActions}>
+                    {showLiveOps && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("liveops")}
+                        className={styles.textActionBtn}
+                      >
+                        Lihat semua di Live Ops →
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setActiveTab("liveops")}
-                      className={styles.textActionBtn}
+                      onClick={() => togglePanel("followups")}
+                      className={styles.ghostToggleBtn}
                     >
-                      Lihat semua di Live Ops →
+                      Hide
                     </button>
-                  )}
+                  </div>
                 </div>
 
                 {myOpenTickets.length === 0 ? (
@@ -484,8 +700,9 @@ export default function DashboardClient({
               </section>
             )}
 
-            {/* Right: My Points + Today's Pulse + Weekly Shifts */}
-            <aside className={styles.sideColumn}>
+            {/* Right Collapsible Ops Dock: My Points + Today's Pulse + Weekly Shifts */}
+            {prefs.showOpsDock && (
+              <aside className={styles.sideColumn}>
               {session?.user?.id && <MyPointsCard userId={session.user.id} />}
 
               <section className={styles.panel} aria-label="Ringkasan shift dan jadwal">
@@ -552,6 +769,7 @@ export default function DashboardClient({
                 )}
               </section>
             </aside>
+            )}
           </div>
         </>
       )}
@@ -574,19 +792,28 @@ export default function DashboardClient({
       {/* =================================================================== */}
       {currentTab === "analytics" && (
         <div className={styles.analyticsStack}>
-          {showCategoryMonitor && (
+          {showCategoryMonitor && !isHidden("categoryMonitor") && (
             <section className={styles.panel} aria-label="Job Category Monitor">
               <div className={styles.panelHeader}>
                 <div>
                   <h2 className={styles.panelTitle}>Job Category Monitor</h2>
                   <p className={styles.panelDesc}>Distribusi beban aktif dan penyelesaian harian per kategori.</p>
                 </div>
-                <Link
-                  href={`/tickets?statuses=New,Open,In+Progress,Waiting+Reply,Replied,On+Hold,Finish${classificationQuery}${scopeTicketsQuery}`}
-                  className={styles.textActionBtn}
-                >
-                  View All Tickets →
-                </Link>
+                <div className={styles.panelHeaderActions}>
+                  <Link
+                    href={`/tickets?statuses=New,Open,In+Progress,Waiting+Reply,Replied,On+Hold,Finish${classificationQuery}${scopeTicketsQuery}`}
+                    className={styles.textActionBtn}
+                  >
+                    View All Tickets →
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => togglePanel("categoryMonitor")}
+                    className={styles.ghostToggleBtn}
+                  >
+                    Hide
+                  </button>
+                </div>
               </div>
 
               {activeCategories.length === 0 ? (
@@ -627,8 +854,20 @@ export default function DashboardClient({
             </section>
           )}
 
-          {showCharts && (
+          {showCharts && !isHidden("charts") && (
             <section className={styles.panel} aria-label="Grafik operasional">
+              <div className={styles.panelHeader}>
+                <div>
+                  <h2 className={styles.panelTitle}>Grafik Operasional</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => togglePanel("charts")}
+                  className={styles.ghostToggleBtn}
+                >
+                  Hide
+                </button>
+              </div>
               <DashboardCharts
                 ticketStats={ticketStats}
                 reportStats={reportStats}

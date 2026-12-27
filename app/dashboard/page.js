@@ -135,11 +135,17 @@ export default async function DashboardPage({ searchParams }) {
     take: 4
   });
 
-  return (
-    <main className="container ui-static-ce99c5c81b" >
+  const alertsSlot = (
+    <>
       <BodReminders scope={scope}/>
       <RfsOverduePanel scope={scope}/>
+    </>
+  );
+
+  return (
+    <main className="container ui-static-ce99c5c81b" >
       <DashboardClient 
+        alertsSlot={alertsSlot}
         session={session}
         hasGlobalAccess={hasGlobalAccess}
         hasSkyViewAccess={hasSkyViewAccess}

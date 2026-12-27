@@ -854,3 +854,163 @@
   .teamCount { margin-left: 0; }
   .teamToggle { width: 100%; }
 }
+
+/* Variant A — Focus-First + Collapsible Dock */
+.alertBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-4);
+  background: var(--ui-warning-bg);
+  border: var(--ui-hairline) solid var(--ui-warning);
+  border-radius: var(--ui-radius);
+  color: var(--ui-ink);
+  font-size: var(--ui-type-sm);
+  font-weight: 600;
+}
+
+.alertBarLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.alertDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+
+.subNavRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  border-bottom: var(--ui-hairline) solid var(--ui-line);
+}
+
+.subNavRow .subNav {
+  border-bottom: 0;
+  flex: 1 1 auto;
+}
+
+.dockControls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding-bottom: var(--ui-space-1);
+}
+
+.ghostToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: 2.1rem;
+  padding: 0 var(--ui-space-3);
+  border: var(--ui-hairline) solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-type-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--ui-speed), color var(--ui-speed), background-color var(--ui-speed);
+}
+
+.ghostToggleBtn:hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.ghostToggleBtnActive {
+  background: var(--ui-tint);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.kpiSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.kpiHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.kpiHeaderLabel {
+  font-size: var(--ui-type-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ui-muted);
+}
+
+.kpiStripCompact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.kpiChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: 0.35rem 0.75rem;
+  border: var(--ui-hairline) solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-type-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.kpiChip:hover {
+  border-color: var(--ui-accent);
+}
+
+.queueGridSingle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-5);
+}
+
+.panelHeaderActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.hiddenRestoreBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px dashed var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-subtle);
+  font-size: var(--ui-type-sm);
+  color: var(--ui-muted);
+}
+
+@media (max-width: 640px) {
+  .subNavRow {
+    align-items: stretch;
+  }
+  .dockControls {
+    width: 100%;
+    justify-content: flex-start;
+    padding-bottom: var(--ui-space-2);
+  }
+}
