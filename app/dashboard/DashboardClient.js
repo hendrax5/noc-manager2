@@ -409,7 +409,7 @@ export default function DashboardClient({
             </section>
           )}
 
-          {canMonitorTeam && <TeamQueuePanel />}
+          {canMonitorTeam && showLiveOps && <TeamQueuePanel />}
 
           <div className={styles.queueGrid}>
             {/* Left: My Follow-Ups Focus Queue */}
