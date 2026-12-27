@@ -112,7 +112,7 @@ export default function DashboardClient({
   const [nowMs, setNowMs] = useState(0);
   const [expandedPics, setExpandedPics] = useState({});
   const [expandedSlas, setExpandedSlas] = useState({});
-  const [hasAlerts, setHasAlerts] = useState(false);
+  const [alertSummary, setAlertSummary] = useState("");
   const [prefs, setPrefs] = useState({
     showAlerts: false,
     showOpsDock: false,
@@ -147,8 +147,15 @@ export default function DashboardClient({
   }, []);
 
   useEffect(() => {
-    if (!mounted) return;
-    setHasAlerts(Boolean(alertsMeasureRef.current && alertsMeasureRef.current.childElementCount > 0));
+    if (!mounted || !alertsMeasureRef.current) return;
+    const root = alertsMeasureRef.current;
+    const hasBod = Boolean(root.querySelector('[aria-label="Reminder BOD"]'));
+    const hasRfs = Boolean(root.querySelector('[aria-label="RFS terlewat"]'));
+    const parts = [];
+    if (hasRfs) parts.push("RFS terlewat, tiket belum ditutup");
+    if (hasBod) parts.push("Reminder BOD");
+    if (!parts.length && root.childElementCount > 0) parts.push("Reminder aktif");
+    setAlertSummary(parts.join(" · "));
   }, [mounted, alertsSlot]);
 
   const updatePrefs = (updater) => {
@@ -293,11 +300,11 @@ export default function DashboardClient({
       {/* Collapsible BOD & RFS Alert Strip (hidden by default when alerts exist) */}
       {alertsSlot && (
         <>
-          {hasAlerts && (
+          {alertSummary && (
             <div className={styles.alertBar} role="region" aria-label="Ringkasan reminder BOD dan RFS">
               <span className={styles.alertBarLabel}>
                 <span className={`${styles.pill} ${styles.pillWarning}`}>Perhatian</span>
-                <span>Ada reminder BOD / RFS Overdue aktif</span>
+                <span>{alertSummary}</span>
               </span>
               <button
                 type="button"
@@ -305,7 +312,7 @@ export default function DashboardClient({
                 aria-expanded={prefs.showAlerts}
                 className={styles.ghostToggleBtn}
               >
-                {prefs.showAlerts ? "Sembunyikan Detail ▲" : "Tampilkan Detail ▼"}
+                {prefs.showAlerts ? "Sembunyikan ▲" : "Tampilkan Detail ▼"}
               </button>
             </div>
           )}
@@ -313,6 +320,7 @@ export default function DashboardClient({
             ref={alertsMeasureRef}
             className={styles.alertDrawer}
             hidden={!prefs.showAlerts}
+            style={{ display: prefs.showAlerts ? undefined : "none" }}
           >
             {alertsSlot}
           </div>

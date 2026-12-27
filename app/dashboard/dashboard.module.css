@@ -883,6 +883,10 @@
   gap: var(--ui-space-3);
 }
 
+.alertDrawer[hidden] {
+  display: none;
+}
+
 .subNavRow {
   display: flex;
   flex-wrap: wrap;
