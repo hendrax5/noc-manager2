@@ -152,6 +152,12 @@ model Ticket {
   @@unique([integrationAppId, idempotencyKey])
   @@index([externalRef])
   @@index([workType, createdAt])
+  @@index([status, updatedAt])
+  @@index([assigneeId, status])
+  @@index([departmentId, status])
+  @@index([resolvedAt])
+  @@index([jobCategoryId, status])
+  @@index([enableSla, status, nextSlaDeadline])
 }
 
 model TroubleMasterEntry {
@@ -182,6 +188,9 @@ model Comment {
   source String @default("unknown")
   attachments Attachment[]
   createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([authorId, createdAt])
 }
 
 model DailyReport {
@@ -243,6 +252,9 @@ model TicketHistory {
   awardedScore  Int?
   
   createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 model TicketOwnership {
@@ -448,6 +460,8 @@ model Service {
   plannedActiveAt DateTime?
   activatedAt     DateTime? // set when the RFS sweep (or an operator) activated it
   @@index([status, plannedActiveAt])
+  @@index([customerId])
+  @@index([templateId])
 }
 
 model CircuitHop {
@@ -477,6 +491,8 @@ model TicketNote {
   content   String   @db.Text
   noteType  String   @default("internal") // "internal", "follow_up", "escalation", "customer_update"
   createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
 }
 
 // ==========================================

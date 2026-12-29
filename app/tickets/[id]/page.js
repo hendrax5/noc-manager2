@@ -38,13 +38,15 @@ export default async function TicketDetailsPage({ params }) {
 
   const isCS = session.user.department?.includes('CS') || session.user.department?.toLowerCase().includes('customer');
 
-  // Pre-fetch departments and users for re-assignment
-  const departments = await prisma.department.findMany();
-  const users = await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' } });
-  const jobCategories = await prisma.jobCategory.findMany({ where: { active: true } });
-  const customFields = await prisma.customField.findMany({ where: { active: true }, orderBy: { id: 'asc' } });
-  const serviceTemplates = await prisma.serviceTemplate.findMany({ orderBy: { name: 'asc' } });
-  const services = await prisma.service.findMany({ include: { identifiers: {select:{code:true,family:true}}, customer: true }, orderBy: { name: 'asc' } });
+  // Pre-fetch lookup data in parallel for ticket edits and re-assignment
+  const [departments, users, jobCategories, customFields, serviceTemplates, services] = await Promise.all([
+    prisma.department.findMany(),
+    prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' } }),
+    prisma.jobCategory.findMany({ where: { active: true } }),
+    prisma.customField.findMany({ where: { active: true }, orderBy: { id: 'asc' } }),
+    prisma.serviceTemplate.findMany({ orderBy: { name: 'asc' } }),
+    prisma.service.findMany({ include: { identifiers: { select: { code: true, family: true } }, customer: true }, orderBy: { name: 'asc' } }),
+  ]);
   const hasTicketPermission = session.user.permissions?.includes('change_ticket_status') ||
                               session.user.permissions?.includes('assign_tickets') ||
                               session.user.permissions?.includes('change_job_category') ||
