@@ -12,7 +12,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint app lib components middleware.js --max-warnings 0",
+    "lint": "eslint app lib components middleware.js scripts/noc-api.mjs scripts/run-tests.mjs --max-warnings 0",
+    "test": "node scripts/run-tests.mjs",
     "changelog:check": "node scripts/changelog-check.cjs"
   },
   "dependencies": {
