@@ -22,6 +22,7 @@ const ROLE_PERMISSIONS = [
   { key: "view_internal_notes", label: "View Internal Notes" },
   { key: "manage_ticket_notes", label: "Write Internal Notes" },
   { key: "view_live_ops", label: "View Live Operations Dashboard" },
+  { key: "view_team_queue", label: "View Antrean Tim (Monitor Semua Tim)" },
   { key: "manage_users", label: "Manage Team & NOC Staff" },
   { key: "manage_roles", label: "Manage Security Roles & Permissions" },
   { key: "manage_departments", label: "Manage Sub-Departments & Routing" },
