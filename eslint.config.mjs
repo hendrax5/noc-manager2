@@ -3,12 +3,11 @@ export default [
     ignores: [
       ".next/**",
       "node_modules/**",
-      "scripts/**",
       "services/**",
     ],
   },
   {
-    files: ["app/**/*.{js,jsx}", "lib/**/*.js", "components/**/*.{js,jsx}", "middleware.js"],
+    files: ["app/**/*.{js,jsx}", "lib/**/*.js", "components/**/*.{js,jsx}", "middleware.js", "scripts/noc-api.mjs", "scripts/run-tests.mjs"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",
