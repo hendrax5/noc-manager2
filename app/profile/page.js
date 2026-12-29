@@ -3,6 +3,7 @@ import { authOptions } from "../api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import ProfileClient from "./ProfileClient";
+import PersonalTokensSection from "./PersonalTokensSection";
 
 export default async function ProfilePage() {
   const session = await getServerSession(authOptions);
@@ -23,6 +24,7 @@ export default async function ProfilePage() {
         <p>Manage your identity, security credentials, and communication signatures.</p>
       </header>
       <ProfileClient user={user} />
+      <PersonalTokensSection />
     </main>
   );
 }
