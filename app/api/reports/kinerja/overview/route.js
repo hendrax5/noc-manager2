@@ -38,7 +38,7 @@ const stripInternal = row => {
 
 export async function GET(req) {
   try {
-    const a = await kinerjaAccess(req);
+    const a = await kinerjaAccess(req, { allowPat: true });
     const compareMonth = resolveCompareMonthKey(a.month, a.query.get('compareMonth'));
     const categoryFilter = parseCategoryFilter(a.query.get('category'));
     const trendCount = clampTrendCount(a.query.get('trendMonths'), 6);

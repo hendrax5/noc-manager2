@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { canEditDowntime, applyDowntimeEdit } from "@/lib/tickets/downtimeEdit";
 import { canAccessPersonalTicket } from "@/lib/tickets/personalCategories";
 
@@ -11,8 +10,9 @@ import { canAccessPersonalTicket } from "@/lib/tickets/personalCategories";
  */
 export async function PATCH(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const resolvedParams = await params;
     const ticketId = parseInt(resolvedParams.id, 10);
@@ -62,6 +62,7 @@ export async function PATCH(req, { params }) {
       },
     });
 
+    await auth.audit(200, "downtime updated", { ticketId });
     return NextResponse.json({ customData: updated.customData });
   } catch (error) {
     return NextResponse.json({ error: error?.message || "Gagal menyimpan downtime." }, { status: 500 });

@@ -1,18 +1,19 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { getAppConfig } from '@/lib/config';
 import { validateWorkflowPolicy, WorkflowError } from '@/lib/workflows/policy';
-export async function GET(){
- const session=await getServerSession(authOptions);
- if(!session)return NextResponse.json({error:'Unauthorized'},{status:401});
+export async function GET(req){
+ const auth=await resolveApiActor(req,{scope:'workflows:read'});
+ if(!auth.ok)return auth.response;
+ const session=auth.session;
  if(session.user.role!=='Admin'&&!session.user.permissions?.includes('manage_workflows'))return NextResponse.json({error:'Forbidden'},{status:403});
  return NextResponse.json(await prisma.workflowPolicyVersion.findMany({include:{phases:{include:{category:true},orderBy:{ordinal:'asc'}}},orderBy:{id:'desc'}}));
 }
 export async function POST(req){
- const session=await getServerSession(authOptions);
- if(!session)return NextResponse.json({error:'Unauthorized'},{status:401});
+ const auth=await resolveApiActor(req,{scope:'workflows:write'});
+ if(!auth.ok)return auth.response;
+ const session=auth.session;
  if(session.user.role!=='Admin'&&!session.user.permissions?.includes('manage_workflows'))return NextResponse.json({error:'Forbidden'},{status:403});
  try{
  const b=await req.json(),config=await getAppConfig();
@@ -35,6 +36,7 @@ export async function POST(req){
  }
  return tx.workflowPolicyVersion.create({data:{...data,publishedAt:b.publish?new Date():null,phases:{create:phases.map((p,i)=>({key:p.key,label:p.label.trim(),ordinal:i,jobCategoryId:p.jobCategoryId}))}},include:{phases:true}});
  });
+ await auth.audit(201,'workflow policy created');
  return NextResponse.json(result,{status:201});
  }catch(e){return NextResponse.json({error:e instanceof WorkflowError?e.message:'Workflow gagal disimpan.'},{status:e.status||400});}
 }

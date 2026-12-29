@@ -12,7 +12,7 @@ import {WorkflowError} from '@/lib/workflows/policy';
 import {evaluationAccess} from './shared';
 export async function GET(req){
  try{
- const a=await evaluationAccess(req);if(a.error)return a.error;
+ const a=await evaluationAccess(req,{allowPat:true});if(a.error)return a.error;
  const q=new URL(req.url).searchParams;
  const selected=a.users.filter(u=>canReadReport(a.scope,u.id)&&(!q.get('departmentId')||u.departmentId===Number(q.get('departmentId')))&&(!q.get('company')||u.company===q.get('company')));
  const stored=await prisma.monthlyEvaluation.findMany({where:{monthKey:a.month,userId:{in:selected.map(u=>u.id)}},orderBy:{revision:'desc'}});

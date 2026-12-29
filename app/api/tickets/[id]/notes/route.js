@@ -1,12 +1,12 @@
 import {isMonthlyArchive} from '@/lib/reports/monthlyArchive';
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 
 export async function GET(request, { params }) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await resolveApiActor(request, { scope: "tickets:read" });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
 
   const isCS = session.user.department?.includes('CS') || session.user.department?.toLowerCase().includes('customer');
   const canViewNotes = session.user.role === 'Admin' || isCS || session.user.permissions?.includes('view_internal_notes') || session.user.permissions?.includes('manage_tickets');
@@ -28,8 +28,9 @@ export async function GET(request, { params }) {
 }
 
 export async function POST(request, { params }) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await resolveApiActor(request, { scope: "tickets:write" });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
 
   const isCS = session.user.department?.includes('CS') || session.user.department?.toLowerCase().includes('customer');
   const canWriteNotes = session.user.role === 'Admin' || isCS || session.user.permissions?.includes('manage_ticket_notes') || session.user.permissions?.includes('manage_tickets');
@@ -61,5 +62,6 @@ export async function POST(request, { params }) {
     }
   });
 
+  await auth.audit(201, "note created", { ticketId });
   return NextResponse.json(note, { status: 201 });
 }

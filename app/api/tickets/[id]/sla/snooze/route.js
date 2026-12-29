@@ -1,15 +1,13 @@
 import {isMonthlyArchive} from '@/lib/reports/monthlyArchive';
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 
 export async function POST(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const resolvedParams = await params;
     const ticketId = parseInt(resolvedParams.id);
@@ -61,6 +59,7 @@ export async function POST(req, { params }) {
       }
     });
 
+    await auth.audit(200, "sla snoozed", { ticketId });
     return NextResponse.json({ success: true, nextSlaDeadline: newDeadline });
   } catch (error) {
     console.error('SLA Snooze Error:', error);

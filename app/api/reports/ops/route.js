@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { canViewOpsReport } from "@/lib/reports/opsAccess";
 import { buildOpsReport } from "@/lib/reports/opsReport";
 
@@ -9,8 +8,9 @@ import { buildOpsReport } from "@/lib/reports/opsReport";
  */
 export async function GET(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "reports:read" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     if (!canViewOpsReport(session.user)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

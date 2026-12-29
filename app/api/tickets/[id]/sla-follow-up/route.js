@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { refreshFollowUpDeadline } from "@/lib/tickets/sla";
 import { maybeEscalateOnBreach } from "@/lib/tickets/escalation";
 import { notifyTicketEvent, collectTicketNotifyEmails } from "@/lib/notify";
@@ -9,8 +8,9 @@ import { dispatchIntegrationWebhook } from "@/lib/integration/webhooks";
 
 export async function POST(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const resolvedParams = await params;
     const ticketId = parseInt(resolvedParams.id);
@@ -55,6 +55,7 @@ export async function POST(req, { params }) {
 
     await maybeEscalateOnBreach(prisma, updated, parseInt(session.user.id));
 
+    await auth.audit(200, "sla follow-up logged", { ticketId });
     return NextResponse.json(updated);
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
