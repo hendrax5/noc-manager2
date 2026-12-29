@@ -78,6 +78,8 @@ model User {
   ticketNotes       TicketNote[]
   watchedTickets    TicketWatcher[]
   ownershipEvents   TicketOwnership[]
+  apiTokens         UserApiToken[]
+  auditLogs         IntegrationAuditLog[]
 }
 
 model Ticket {
@@ -580,6 +582,10 @@ model IntegrationAuditLog {
   id               Int             @id @default(autoincrement())
   integrationAppId Int?
   integrationApp   IntegrationApp? @relation(fields: [integrationAppId], references: [id], onDelete: SetNull)
+  userId           Int?
+  user             User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userApiTokenId   Int?
+  userApiToken     UserApiToken?   @relation(fields: [userApiTokenId], references: [id], onDelete: SetNull)
   method           String
   path             String
   statusCode       Int
@@ -590,6 +596,26 @@ model IntegrationAuditLog {
   createdAt        DateTime        @default(now())
 
   @@index([integrationAppId, createdAt])
+  @@index([userApiTokenId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model UserApiToken {
+  id         Int                   @id @default(autoincrement())
+  userId     Int
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyPrefix  String
+  keyHash    String                @unique
+  scopes     String                @default("[]")
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  auditLogs  IntegrationAuditLog[]
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+
+  @@index([userId, revokedAt, expiresAt])
 }
 
 model ServiceWorkType {
