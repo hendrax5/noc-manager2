@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';
 import {prisma} from '@/lib/prisma';
+import {resolveApiActor} from '@/lib/auth/requestAuth';
 import {getServerSession} from 'next-auth';
 import {authOptions} from '../auth/[...nextauth]/route';
 import {workflowFlags} from '@/lib/workflows/flags';
@@ -8,8 +9,9 @@ import {jakartaMonthRange,jakartaMonthKey} from '@/lib/reports/monthPeriod';
 import {loadReportScope} from '@/lib/reports/reportScopeServer';
 import {canReadReport} from '@/lib/reports/reportScope';
 export async function GET(req){
- const session=await getServerSession(authOptions);
- if(!session)return NextResponse.json({error:'Unauthorized'},{status:401});
+ const auth=await resolveApiActor(req,{scope:'reports:read'});
+ if(!auth.ok)return auth.response;
+ const session=auth.session;
  if(!(await workflowFlags()).structured_daily_enabled)return NextResponse.json({error:'Laporan terstruktur belum aktif.'},{status:404});
  try{
  const q=new URL(req.url).searchParams,month=q.get('month')||jakartaMonthKey(),range=jakartaMonthRange(month);

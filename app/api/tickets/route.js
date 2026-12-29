@@ -9,8 +9,7 @@ import { initializeTicketWorkflow } from '@/lib/workflows/ticketWorkflow';
 import { prepareServiceWork, ServiceWorkError } from '@/lib/tickets/serviceWork';
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { buildSlaDeadlines } from "@/lib/tickets/sla";
 import { pickLeastBusyAssignee } from "@/lib/tickets/routing";
 import { notifyTicketEvent } from "@/lib/notify";
@@ -35,8 +34,9 @@ function generateTrackingId() {
 
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const isCS =
       session.user.department?.includes("CS") ||
@@ -218,6 +218,7 @@ export async function POST(req) {
       message: `New ${ticket.ticketType} ticket ${ticket.trackingId}: ${ticket.title}`,
     });
 
+    await auth.audit(201, "ticket created", { ticketId: ticket.id });
     return NextResponse.json(ticket, { status: 201 });
   } catch (error) {
     if (error instanceof CidValidationError) return NextResponse.json({error:error.message},{status:error.status||400});

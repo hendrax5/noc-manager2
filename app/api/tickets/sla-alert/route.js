@@ -1,14 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { listSlaAlerts } from '@/lib/reports/dashboard';
 
-export async function GET() {
+export async function GET(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await resolveApiActor(req, { scope: "tickets:read" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const { user } = session;
     const isCS = user.department?.includes('CS') || user.department?.toLowerCase().includes('customer');

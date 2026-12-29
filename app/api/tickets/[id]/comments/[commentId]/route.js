@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 
 export async function PATCH(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const resolvedParams = await params;
     const commentId = parseInt(resolvedParams.commentId);
@@ -34,6 +34,7 @@ export async function PATCH(req, { params }) {
       data: { text }
     });
 
+    await auth.audit(200, "comment updated", { ticketId: comment.ticketId });
     return NextResponse.json(updated);
   } catch(error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

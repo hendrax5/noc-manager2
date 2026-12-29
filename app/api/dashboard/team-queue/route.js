@@ -1,6 +1,5 @@
-import { getServerSession } from "next-auth";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { NextResponse } from "next/server";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { listTeamQueues } from "@/lib/tickets/board-queue";
 import { prisma } from "@/lib/prisma";
 import { getAppConfig } from "@/lib/config";
@@ -8,9 +7,10 @@ import { liveBoardAccess } from "@/lib/tickets/board";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export async function GET(req) {
+  const auth = await resolveApiActor(req, { scope: "dashboard:read" });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   try {
     // Read current role/department so revoked access does not depend on the session token's old claims.
     const user = await prisma.user.findUnique({

@@ -6,8 +6,7 @@ import { initializeTicketWorkflow, assertWorkflowResolved } from '@/lib/workflow
 import { prepareServiceWork, applyServiceWork, serviceWorkInputChanged, ServiceWorkError } from '@/lib/tickets/serviceWork';
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import {
   assertValidStatus,
   isTerminalStatus,
@@ -34,8 +33,9 @@ import { trackTicketOwnership } from "@/lib/tickets/ownership";
 
 export async function PATCH(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const userId = session.user.id ? parseInt(session.user.id) : null;
     const resolvedParams = await params;
     const id = parseInt(resolvedParams.id);
@@ -475,7 +475,10 @@ export async function PATCH(req, { params }) {
     }
     return { ticket, oldTicket, nextStatus };
     }, { timeout: 20000 });
-    if (result instanceof Response) return result;
+    if (result instanceof Response) {
+      await auth.audit(result.status, "ticket update rejected", { ticketId: id });
+      return result;
+    }
     const { ticket, oldTicket, nextStatus } = result;
 
     // RFS sweep opportunity: a registration whose RFS already passed activates now instead
@@ -503,6 +506,7 @@ export async function PATCH(req, { params }) {
       });
     }
 
+    await auth.audit(200, "ticket updated", { ticketId: id });
     return NextResponse.json(ticket);
   } catch (error) {
     if (error instanceof WorkflowError) return NextResponse.json({error:error.message},{status:error.status});
@@ -514,10 +518,9 @@ export async function PATCH(req, { params }) {
 
 export async function DELETE(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const isCS =
       session.user.department?.includes("CS") ||
       session.user.department?.toLowerCase().includes("customer");
@@ -560,6 +563,7 @@ export async function DELETE(req, { params }) {
     await tx.ticket.delete({ where: { id } });
 
     });
+    await auth.audit(200, "ticket deleted", { ticketId: id });
     return NextResponse.json({ message: "Deleted" });
   } catch (error) {
     if (error instanceof WorkflowError) return NextResponse.json({error:error.message},{status:error.status});

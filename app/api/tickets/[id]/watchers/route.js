@@ -1,13 +1,12 @@
 import {isMonthlyArchive} from '@/lib/reports/monthlyArchive';
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 
 export async function GET(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:read" });
+    if (!auth.ok) return auth.response;
     const ticketId = parseInt((await params).id);
     if(await isMonthlyArchive(prisma,ticketId))return NextResponse.json({error:'Arsip personal dikelola melalui Laporan Saya.'},{status:403});
     const watchers = await prisma.ticketWatcher.findMany({
@@ -22,8 +21,9 @@ export async function GET(req, { params }) {
 
 export async function POST(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const ticketId = parseInt((await params).id);
     if(await isMonthlyArchive(prisma,ticketId))return NextResponse.json({error:'Arsip personal dikelola melalui Laporan Saya.'},{status:403});
     const body = await req.json();
@@ -35,6 +35,7 @@ export async function POST(req, { params }) {
       update: {},
       include: { user: { select: { id: true, name: true, email: true } } },
     });
+    await auth.audit(201, "watcher added", { ticketId });
     return NextResponse.json(watcher, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -43,14 +44,16 @@ export async function POST(req, { params }) {
 
 export async function DELETE(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const ticketId = parseInt((await params).id);
     if(await isMonthlyArchive(prisma,ticketId))return NextResponse.json({error:'Arsip personal dikelola melalui Laporan Saya.'},{status:403});
     const { searchParams } = new URL(req.url);
     const userId = parseInt(searchParams.get("userId") || session.user.id);
 
     await prisma.ticketWatcher.deleteMany({ where: { ticketId, userId } });
+    await auth.audit(200, "watcher removed", { ticketId });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
