@@ -12,6 +12,7 @@ import {
   personalTicketGuard,
 } from "@/lib/tickets/personalCategories";
 import { buildDashboardOverview } from "@/lib/reports/dashboard";
+import { liveBoardAccess } from "@/lib/tickets/board";
 
 export default async function DashboardPage({ searchParams }) {
   const session = await getServerSession(authOptions);
@@ -34,7 +35,7 @@ export default async function DashboardPage({ searchParams }) {
   const showMyFollowups = activeWidgets.includes("my_followups");
   const showShifts = activeWidgets.includes("shifts");
   const showCharts = activeWidgets.includes("charts");
-  const canMonitorTeam = ["Admin", "Manager"].includes(session?.user?.role);
+  const canMonitorTeam = liveBoardAccess(session?.user, config).canMonitor;
 
   // Resolve scope overrides
   const defaultScopeOverride = deptConfig.defaultScope || (hasGlobalAccess ? 'all' : 'me');

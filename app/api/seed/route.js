@@ -29,6 +29,7 @@ const ALL_PERMISSIONS = [
   "modify_tickets",
   "manage_departments",
   "view_live_ops",
+  "view_team_queue",
 ];
 
 export async function GET() {

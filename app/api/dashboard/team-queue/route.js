@@ -11,7 +11,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.user.role !== "Admin" && session.user.role !== "Manager") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   try {
     // Read current role/department so revoked access does not depend on the session token's old claims.
     const user = await prisma.user.findUnique({

@@ -14,6 +14,10 @@ where practical. The rules for adding entries live in
 
 - **Lepas kode lama (alias `ServiceIdentifier`) di halaman detail aset.** Menambahkan tombol **Lepas** (khusus Admin / `manage_assets`, dengan konfirmasi dan audit log `circuit.unlinked`) serta endpoint `DELETE /api/assets/services/[id]/identifiers` agar CID lama yang salah ikat setelah rename dapat dilepas dan dipakai layanan lain. Menolak pelepasan CID aktif atau kode yang masih tersimpan di field legacy `customData`.
 
+### Changed
+
+- **Antrean Tim: permission role `view_team_queue`, hanya kasus berjalan, dan tampilan Split Master-Detail.** Menambahkan checkbox `view_team_queue` pada pengaturan role agar akses Antrean Tim bisa diberikan tanpa mengubah role menjadi Admin/Manager; memfilter daftar agar hanya menampilkan personel dan tiket yang masih aktif; serta mengganti layout accordion lama dengan panel dua kolom (roster + beban kerja di kiri, detail kasus aktif & durasi berjalan di kanan).
+
 ## [3.24.1] - 2026-12-05
 
 ### Changed
