@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 
-export async function GET() {
+export async function GET(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:read" });
+    if (!auth.ok) return auth.response;
     const queues = await prisma.ticketQueue.findMany({
       where: { active: true },
       include: { department: { select: { id: true, name: true } } },
@@ -20,8 +19,10 @@ export async function GET() {
 
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user.role !== "Admin" && session.user.role !== "Manager")) {
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    if (session.user.role !== "Admin" && session.user.role !== "Manager") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const body = await req.json();

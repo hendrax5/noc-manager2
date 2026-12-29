@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../../auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
 import { adoptableCapacity } from '@/lib/services/capacityHints';
@@ -13,8 +12,8 @@ import { loadServiceCapacityHints } from '@/lib/services/capacityHistory';
  */
 export async function GET(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveApiActor(request, { scope: 'assets:read' });
+    if (!auth.ok) return auth.response;
     const resolved = await params;
     const serviceId = parseInt(resolved?.id);
     if (!Number.isSafeInteger(serviceId) || serviceId < 1) return NextResponse.json({ error: 'ID layanan tidak valid.' }, { status: 400 });

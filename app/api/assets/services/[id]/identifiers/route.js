@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../../auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 import { CidValidationError } from '@/lib/services/cid';
 import { releaseCircuitIdentifier } from '@/lib/services/circuitRegistry';
@@ -15,8 +14,9 @@ const parseServiceId = (raw) => {
 
 export async function DELETE(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveApiActor(request, { scope: 'assets:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     if (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets')) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }

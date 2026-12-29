@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { createTicketPointsLog } from "@/lib/tickets/points";
 
 function generateTrackingId() {
@@ -15,8 +14,9 @@ function generateTrackingId() {
 
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "meetings:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const body = await req.json();
     const { task, meetingId, meetingSessionId, assigneeId, departmentId, dueDate, generateTicket } = body;
@@ -70,10 +70,11 @@ export async function POST(req) {
   }
 }
 
-export async function GET() {
+export async function GET(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "meetings:read" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     
     const items = await prisma.actionItem.findMany({
       where: {

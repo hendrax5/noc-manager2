@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { getAppConfig, updateAppConfig } from "@/lib/config";
 import {
   generateAllDepartmentsMonth,
@@ -9,10 +8,13 @@ import {
 import { nowInJakarta } from "@/lib/schedules/dates";
 import { isAutoGenerateRunComplete } from "@/lib/schedules/protection";
 
-function authorized(req, session) {
+function hasCronSecret(req) {
   const secret = process.env.SCHEDULE_CRON_SECRET || process.env.CRON_SECRET;
   const header = req.headers.get("x-cron-secret");
-  if (secret && header && header === secret) return true;
+  return Boolean(secret && header && header === secret);
+}
+
+function authorized(session) {
   return (
     session?.user?.role === "Admin" ||
     session?.user?.permissions?.includes("manage_schedules")
@@ -27,9 +29,12 @@ function authorized(req, session) {
  */
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!authorized(req, session)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!hasCronSecret(req)) {
+      const auth = await resolveApiActor(req, { scope: "schedules:write" });
+      if (!auth.ok) return auth.response;
+      if (!authorized(auth.session)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     const body = await req.json().catch(() => ({}));
@@ -124,9 +129,12 @@ export async function POST(req) {
 }
 
 export async function GET(req) {
-  const session = await getServerSession(authOptions);
-  if (!authorized(req, session)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!hasCronSecret(req)) {
+    const auth = await resolveApiActor(req, { scope: "schedules:read" });
+    if (!auth.ok) return auth.response;
+    if (!authorized(auth.session)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
   }
   const config = await getAppConfig();
   return NextResponse.json({
