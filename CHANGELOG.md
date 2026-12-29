@@ -10,6 +10,10 @@ where practical. The rules for adding entries live in
 
 ## [Unreleased]
 
+### Added
+
+- **Lepas kode lama (alias `ServiceIdentifier`) di halaman detail aset.** Menambahkan tombol **Lepas** (khusus Admin / `manage_assets`, dengan konfirmasi dan audit log `circuit.unlinked`) serta endpoint `DELETE /api/assets/services/[id]/identifiers` agar CID lama yang salah ikat setelah rename dapat dilepas dan dipakai layanan lain. Menolak pelepasan CID aktif atau kode yang masih tersimpan di field legacy `customData`.
+
 ## [3.24.1] - 2026-12-05
 
 ### Changed

@@ -11,7 +11,7 @@ import { formatCustomerId } from '@/lib/customers/identity';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { downtimeMinutesInRange, parseDowntimeDate } from '@/lib/tickets/downtime';
 import { WORK_TYPES, WORK_TYPE_LABELS } from '@/lib/tickets/workClassification';
-import { getServiceCid } from '@/lib/services/cid';
+import { getServiceCid, normalizeCid } from '@/lib/services/cid';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
 import { formatCustomValue } from '@/lib/ui/customDataView';
 
@@ -145,6 +145,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
   const [isEditingHops, setIsEditingHops] = useState(false);
   const [editableHops, setEditableHops] = useState(service.hops || []);
   const [isSaving, setIsSaving] = useState(false);
+  const [releasingCode, setReleasingCode] = useState(null);
 
   const [showEditModal, setShowEditModal] = useState(false);
   const [editData, setEditData] = useState({
@@ -320,6 +321,25 @@ export default function ServiceDetailClient({ service, session, templates = [] }
     } catch (e) { console.error(e); }
   };
 
+  const handleReleaseIdentifier = async (code) => {
+    if (!confirm(`Lepas kode lama "${code}" dari layanan ini? Setelah dilepas, kode tersebut dapat digunakan oleh layanan lain. Lanjutkan?`)) return;
+    setReleasingCode(code);
+    try {
+      const res = await fetch(`/api/assets/services/${service.id}/identifiers?code=${encodeURIComponent(code)}`, { method: 'DELETE' });
+      if (res.ok) {
+        router.refresh();
+      } else {
+        const body = await res.json().catch(() => ({}));
+        alert(body.error || 'Gagal melepas kode lama');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Gagal melepas kode lama');
+    } finally {
+      setReleasingCode(null);
+    }
+  };
+
   const handleHopChange = (index, field, value) => {
     const newHops = [...editableHops];
     newHops[index][field] = value;
@@ -387,7 +407,23 @@ export default function ServiceDetailClient({ service, session, templates = [] }
           </div>
           
           <span>Customer ID: {formatCustomerId({id:service.customerId??service.customer?.id})}</span>
-          {(service.identifiers||[]).filter(item=>item.code!==getServiceCid(service)).map(item=><span key={item.code}>Kode lama: {item.code}</span>)}
+          {(service.identifiers||[]).filter(item=>normalizeCid(item.code)!==normalizeCid(getServiceCid(service))).map(item=>(
+            <span key={item.code} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <span>Kode lama: {item.code}</span>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleReleaseIdentifier(item.code)}
+                  disabled={releasingCode === item.code}
+                  aria-label={`Lepas kode lama ${item.code}`}
+                  className="secondary-btn"
+                  style={{ width: 'auto', padding: '2px 8px', fontSize: '0.75rem', lineHeight: 1.4 }}
+                >
+                  {releasingCode === item.code ? 'Melepas...' : 'Lepas'}
+                </button>
+              )}
+            </span>
+          ))}
           {canCreateTicket && <Link href={`/tickets/new?serviceId=${service.id}&workType=ServiceWork`} className="primary-btn" style={{ width: 'auto', textDecoration: 'none' }}>Buat Tiket</Link>}
           {canCreateTicket && <Link href={`/tickets/new?serviceId=${service.id}&workType=Trouble`} className="secondary-btn" style={{ width: 'auto', textDecoration: 'none' }}>Buat Trouble</Link>}
           {isAdmin && (
