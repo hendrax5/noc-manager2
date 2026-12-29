@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { previewAllDepartmentsMonth } from "@/lib/schedules/generatePola";
 
 export async function GET(req) {
   try {
-    const session = await getServerSession(authOptions);
+    const auth = await resolveApiActor(req, { scope: "schedules:read" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const hasPermission =
       session?.user?.permissions?.includes("manage_schedules") ||
       session?.user?.role === "Admin";

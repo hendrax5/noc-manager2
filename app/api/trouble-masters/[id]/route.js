@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getMasterUser } from '../user';
+import { resolveMasterUser } from '../user';
 import { canManageTroubleMasters, validateTroubleMaster, troubleMasterError } from '@/lib/tickets/troubleMasters';
 
 function parseMasterId(rawId) {
@@ -11,8 +11,9 @@ function parseMasterId(rawId) {
 
 export async function DELETE(req, context) {
   try {
-    const user = await getMasterUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveMasterUser(req, { scope: 'tickets:write' });
+    if (!auth.ok) return auth.response;
+    const user = auth.user;
     if (!canManageTroubleMasters(user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const id = parseMasterId((await context.params).id);
     if (id === null) return NextResponse.json({ error: 'ID master tidak valid.' }, { status: 400 });
@@ -32,8 +33,9 @@ export async function DELETE(req, context) {
 
 export async function PATCH(req, context) {
   try {
-    const user = await getMasterUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveMasterUser(req, { scope: 'tickets:write' });
+    if (!auth.ok) return auth.response;
+    const user = auth.user;
     if (!canManageTroubleMasters(user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const id = parseMasterId((await context.params).id);
     if (id === null) return NextResponse.json({ error: 'ID master tidak valid.' }, { status: 400 });

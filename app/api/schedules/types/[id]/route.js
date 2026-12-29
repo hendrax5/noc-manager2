@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 
 export async function PATCH(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
+    const auth = await resolveApiActor(req, { scope: "schedules:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const hasPermission = session?.user?.permissions?.includes('manage_schedules') || session?.user?.role === 'Admin';
     if (!hasPermission) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     
@@ -24,7 +25,9 @@ export async function PATCH(req, { params }) {
 
 export async function DELETE(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
+    const auth = await resolveApiActor(req, { scope: "schedules:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const hasPermission = session?.user?.permissions?.includes('manage_schedules') || session?.user?.role === 'Admin';
     if (!hasPermission) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     

@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveApiActor(request, { scope: 'assets:read' });
+    if (!auth.ok) return auth.response;
 
     const templates = await prisma.serviceTemplate.findMany({
       orderBy: { name: 'asc' },
@@ -21,8 +20,10 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets'))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const auth = await resolveApiActor(request, { scope: 'assets:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    if (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     const { name, fields } = await request.json();
     // fields: [{ name: 'BGP ASN', type: 'text' }, { name: 'Speed', type: 'number' }]

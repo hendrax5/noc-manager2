@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { getAppConfig, updateAppConfig } from "@/lib/config";
 
 async function requireScheduleAdmin(session) {
@@ -11,8 +10,10 @@ async function requireScheduleAdmin(session) {
   );
 }
 
-export async function GET() {
-  const session = await getServerSession(authOptions);
+export async function GET(req) {
+  const auth = await resolveApiActor(req, { scope: "schedules:read" });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!(await requireScheduleAdmin(session))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -26,7 +27,9 @@ export async function GET() {
 }
 
 export async function POST(req) {
-  const session = await getServerSession(authOptions);
+  const auth = await resolveApiActor(req, { scope: "schedules:write" });
+  if (!auth.ok) return auth.response;
+  const session = auth.session;
   if (!(await requireScheduleAdmin(session))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 import {recordActivity} from '@/lib/activity/recordActivity';
 
 export async function GET(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveApiActor(request, { scope: 'knowledge:read' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     
     const resolveParams = await params;
 
@@ -32,8 +32,9 @@ export async function GET(request, { params }) {
 
 export async function PATCH(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveApiActor(request, { scope: 'knowledge:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const resolveParams = await params;
     const existing = await prisma.knowledgeArticle.findUnique({ where: { id: parseInt(resolveParams.id) } });
@@ -69,8 +70,10 @@ export async function PATCH(request, { params }) {
 
 export async function DELETE(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_knowledge'))) {
+    const auth = await resolveApiActor(request, { scope: 'knowledge:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    if (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_knowledge')) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

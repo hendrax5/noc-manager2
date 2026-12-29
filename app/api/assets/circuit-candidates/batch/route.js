@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getMasterUser } from '../../../trouble-masters/user';
+import { resolveMasterUser } from '../../../trouble-masters/user';
 import { prisma } from '@/lib/prisma';
 import { canManageCircuitAssets, mapCircuitCandidatesBatch, CircuitAssetError } from '@/lib/services/circuitAssets';
 
@@ -21,8 +21,9 @@ function errorResult(error) {
 
 export async function POST(req) {
   try {
-    const user = await getMasterUser();
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveMasterUser(req, { scope: 'assets:write' });
+    if (!auth.ok) return auth.response;
+    const user = auth.user;
     if (!canManageCircuitAssets(user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const result = await mapCircuitCandidatesBatch(prisma, await req.json(), user.id);
     return NextResponse.json(result, { status: result.createdCount > 0 ? 201 : 200 });

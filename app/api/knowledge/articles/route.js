@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 import {recordActivity} from '@/lib/activity/recordActivity';
 
 export async function GET(request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await resolveApiActor(request, { scope: 'knowledge:read' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const { searchParams } = new URL(request.url);
     const categoryId = searchParams.get('categoryId');
@@ -46,11 +46,12 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    const session = await getServerSession(authOptions);
+    const auth = await resolveApiActor(request, { scope: 'knowledge:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     // Only Admin, Manager, and NOC roles (or whoever is authorized) can create KB.
     // Let's allow any authorized staff to draft, but maybe restrict if needed later.
     // For now, allow all authenticated users (except maybe basic viewers, assuming everyone is staff).
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const json = await request.json();
     const { title, content, categoryId, isPublished } = json;
