@@ -77,12 +77,57 @@ export default async function DashboardPage({ searchParams }) {
     personalTicketGuard({ user: session?.user, personalCategoryIds })
   );
 
+  // Fetch My Upcoming Shifts (Next 7 days)
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  const nextWeek = new Date(today);
+  nextWeek.setDate(today.getDate() + 7);
+  const currentUserId = parseInt(session?.user?.id);
+
+  const [overview, myOpenTickets, myShifts] = await Promise.all([
+    buildDashboardOverview({
+      scope,
+      categoryNames: deptConfig.categories || null,
+      includeSkyView: hasSkyViewAccess,
+      skyTicketGuard: personalTicketGuard({ user: session?.user, personalCategoryIds }),
+    }),
+    prisma.ticket.findMany({
+      where: andWhere(scope, deptConfig.categories?.length ? { jobCategory: { name: { in: deptConfig.categories } } } : {}, {
+        assigneeId: currentUserId,
+        status: { notIn: ['Resolved', 'Closed'] }
+      }),
+      include: {
+        jobCategory: { select: { id: true, name: true } },
+        services: {
+          include: { customer: { select: { name: true } } },
+          take: 1
+        },
+        notes: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { content: true, createdAt: true }
+        }
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 8
+    }),
+    prisma.shiftSchedule.findMany({
+      where: {
+        userId: currentUserId,
+        date: { gte: today, lte: nextWeek }
+      },
+      include: { shiftType: true },
+      orderBy: { date: 'asc' },
+      take: 4
+    }),
+  ]);
+
   const {
     totals,
     ticketStats,
     avgTtrObj,
-    resolvedData,
-    todayTickets,
+    resolvedDataCount,
+    todayTicketsCount,
     todayResolved,
     todayResolvedCount,
     categoryMetrics,
@@ -90,51 +135,8 @@ export default async function DashboardPage({ searchParams }) {
     picWorkloads,
     activeCustomerIncidents,
     criticalSlaTickets,
-  } = await buildDashboardOverview({
-    scope,
-    categoryNames: deptConfig.categories || null,
-    includeSkyView: hasSkyViewAccess,
-    skyTicketGuard: personalTicketGuard({ user: session?.user, personalCategoryIds }),
-  });
+  } = overview;
   const reportStats = [];
-
-  // Fetch pending Open Tickets specifically allocated to them
-  const myOpenTickets = await prisma.ticket.findMany({
-    where: andWhere(scope, deptConfig.categories?.length ? { jobCategory: { name: { in: deptConfig.categories } } } : {}, {
-      assigneeId: parseInt(session?.user?.id),
-      status: { notIn: ['Resolved', 'Closed'] }
-    }),
-    include: {
-      jobCategory: { select: { id: true, name: true } },
-      services: {
-        include: { customer: { select: { name: true } } },
-        take: 1
-      },
-      notes: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-        select: { content: true, createdAt: true }
-      }
-    },
-    orderBy: { updatedAt: 'desc' },
-    take: 8
-  });
-
-  // Fetch My Upcoming Shifts (Next 7 days)
-  const today = new Date();
-  today.setHours(0,0,0,0);
-  const nextWeek = new Date(today);
-  nextWeek.setDate(today.getDate() + 7);
-  
-  const myShifts = await prisma.shiftSchedule.findMany({
-    where: { 
-      userId: parseInt(session?.user?.id),
-      date: { gte: today, lte: nextWeek }
-    },
-    include: { shiftType: true },
-    orderBy: { date: 'asc' },
-    take: 4
-  });
 
   const alertsSlot = (
     <>
@@ -162,7 +164,7 @@ export default async function DashboardPage({ searchParams }) {
         totalRepliedTickets={0}
         todayResolvedCount={todayResolvedCount}
         avgTtrObj={avgTtrObj}
-        resolvedData={resolvedData}
+        resolvedDataCount={resolvedDataCount}
         
         // Widgets config
         showKPIs={showKPIs}
@@ -179,7 +181,7 @@ export default async function DashboardPage({ searchParams }) {
         reportStats={reportStats}
         myOpenTickets={myOpenTickets}
         myShifts={myShifts}
-        todayTickets={todayTickets}
+        todayTicketsCount={todayTicketsCount}
         todayResolved={todayResolved}
         
         // Sky View data

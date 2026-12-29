@@ -80,6 +80,7 @@ export default function DashboardClient({
   totalRepliedTickets = 0,
   todayResolvedCount = 0,
   avgTtrObj = { h: 0, m: 0 },
+  resolvedDataCount = null,
   resolvedData = [],
 
   // Custom Widgets
@@ -97,6 +98,7 @@ export default function DashboardClient({
   reportStats = [],
   myOpenTickets = [],
   myShifts = [],
+  todayTicketsCount = null,
   todayTickets = [],
   todayResolved = 0,
 
@@ -437,7 +439,7 @@ export default function DashboardClient({
               <div className={styles.kpiCard}>
                 <div className={styles.kpiLabel}>Avg TTR</div>
                 <div className={styles.kpiValue}>
-                  {resolvedData.length === 0 ? (
+                  {(resolvedDataCount ?? resolvedData.length) === 0 ? (
                     "N/A"
                   ) : (
                     <>
@@ -551,7 +553,7 @@ export default function DashboardClient({
 
                 <div className={styles.pulseGrid}>
                   <div className={styles.pulseCell}>
-                    <div className={styles.pulseNum}>{todayTickets.length}</div>
+                    <div className={styles.pulseNum}>{todayTicketsCount ?? todayTickets.length}</div>
                     <div className={styles.pulseLabel}>Touched</div>
                   </div>
                   <div className={styles.pulseCell}>
@@ -714,7 +716,7 @@ export default function DashboardClient({
             <div className={styles.kpiCard}>
               <div className={styles.kpiLabel}>MTTR Global</div>
               <div className={`${styles.kpiValue} ${styles.kpiSuccess}`}>
-                {resolvedData.length === 0 ? "N/A" : `${avgTtrObj.h}h ${avgTtrObj.m}m`}
+                {(resolvedDataCount ?? resolvedData.length) === 0 ? "N/A" : `${avgTtrObj.h}h ${avgTtrObj.m}m`}
               </div>
               <p className={styles.skyDesc}>Rerata durasi penyelesaian tiket saat ini.</p>
             </div>
