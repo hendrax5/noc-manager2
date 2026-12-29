@@ -94,8 +94,17 @@ export default function LiveOpsBoard({ initialData = [], jobCategories = [], def
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 30000); // auto-refresh 30s
-    return () => clearInterval(interval);
+    const tick = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchData();
+      }
+    };
+    const interval = setInterval(tick, 30000); // auto-refresh 30s when visible
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [fetchData]);
 
   const handleSort = (field) => {

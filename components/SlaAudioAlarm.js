@@ -96,13 +96,21 @@ export default function SlaAudioAlarm() {
                              
     if (!isTargetAudience) return;
 
-    // Run check every 60 seconds
-    const interval = setInterval(checkSlaTicks, 60000);
-    
-    // Defer the very first check by 5 seconds to let UI hydrate fully
-    setTimeout(checkSlaTicks, 5000);
+    const tick = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkSlaTicks();
+      }
+    };
+    // Run check every 60 seconds when tab is visible
+    const interval = setInterval(tick, 60000);
 
-    return () => clearInterval(interval);
+    // Defer the very first check by 5 seconds to let UI hydrate fully
+    const firstCheck = setTimeout(tick, 5000);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(firstCheck);
+    };
   }, [session]);
 
   const handleSnooze = async (ticketId) => {
