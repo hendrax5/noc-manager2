@@ -21,14 +21,10 @@ export async function DELETE(request, { params }) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const resolveParams = await params;
-    const serviceId = parseServiceId(resolveParams.id);
+    const routeParams = await params;
+    const serviceId = parseServiceId(routeParams.id);
     const url = new URL(request.url);
-    let code = url.searchParams.get('code');
-    if (code == null) {
-      const body = await request.json().catch(() => ({}));
-      code = body?.code;
-    }
+    const code = url.searchParams.get('code');
 
     const released = await prisma.$transaction(
       (tx) => releaseCircuitIdentifier(tx, {

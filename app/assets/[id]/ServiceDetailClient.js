@@ -11,7 +11,7 @@ import { formatCustomerId } from '@/lib/customers/identity';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { downtimeMinutesInRange, parseDowntimeDate } from '@/lib/tickets/downtime';
 import { WORK_TYPES, WORK_TYPE_LABELS } from '@/lib/tickets/workClassification';
-import { getServiceCid } from '@/lib/services/cid';
+import { getServiceCid, normalizeCid } from '@/lib/services/cid';
 import { readServiceBandwidthMbps } from '@/lib/services/capacity';
 import { formatCustomValue } from '@/lib/ui/customDataView';
 
@@ -407,7 +407,7 @@ export default function ServiceDetailClient({ service, session, templates = [] }
           </div>
           
           <span>Customer ID: {formatCustomerId({id:service.customerId??service.customer?.id})}</span>
-          {(service.identifiers||[]).filter(item=>item.code!==getServiceCid(service)).map(item=>(
+          {(service.identifiers||[]).filter(item=>normalizeCid(item.code)!==normalizeCid(getServiceCid(service))).map(item=>(
             <span key={item.code} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               <span>Kode lama: {item.code}</span>
               {isAdmin && (
