@@ -31,6 +31,8 @@ import { classificationFieldsChanged, affectedServicesChanged, prepareTicketClas
 import { activateDueServices, syncPlannedActivation, clearPlannedActivation } from "@/lib/services/rfsActivation";
 import { trackTicketOwnership } from "@/lib/tickets/ownership";
 
+const INT4_MAX = 2_147_483_647;
+
 export async function GET(req, { params }) {
   try {
     const auth = await resolveApiActor(req, { scope: "tickets:read" });
@@ -42,7 +44,11 @@ export async function GET(req, { params }) {
     if (!rawId) {
       return NextResponse.json({ error: "Invalid ticket identifier" }, { status: 400 });
     }
-    const numericId = /^\d+$/.test(rawId) ? parseInt(rawId, 10) : null;
+    const parsedNumericId = /^\d+$/.test(rawId) ? parseInt(rawId, 10) : null;
+    const numericId =
+      parsedNumericId !== null && parsedNumericId > 0 && parsedNumericId <= INT4_MAX
+        ? parsedNumericId
+        : null;
 
     const isCS = user.department?.includes("CS") || user.department?.toLowerCase().includes("customer");
     const canViewAll =
@@ -114,11 +120,18 @@ export async function GET(req, { params }) {
     }
 
     if (!canViewAll) {
-      const interacted =
-        Number.isInteger(userId) &&
-        (ticket.assigneeId === userId ||
-          ticket.departmentId === user.departmentId ||
-          ticket.historyLogs?.some((h) => h.actorId === userId));
+      let interacted = false;
+      if (Number.isInteger(userId)) {
+        if (ticket.assigneeId === userId || ticket.departmentId === user.departmentId) {
+          interacted = true;
+        } else {
+          const priorHistory = await prisma.ticketHistory.findFirst({
+            where: { ticketId: ticket.id, actorId: userId },
+            select: { id: true },
+          });
+          interacted = Boolean(priorHistory);
+        }
+      }
       if (!interacted) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }

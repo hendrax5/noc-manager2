@@ -17,8 +17,9 @@ Environment wajib (kecuali perintah help):
   NOC_USER_TOKEN   Token Akses Pribadi (prefix nocu_...)
 
 Opsi umum:
-  --pretty         Tampilkan ringkasan yang mudah dibaca (default: JSON ke stdout)
-  --help, -h       Tampilkan panduan ini
+  --pretty               Tampilkan ringkasan yang mudah dibaca (default: JSON ke stdout)
+  --allow-insecure-http  Izinkan HTTP non-TLS untuk host non-loopback
+  --help, -h             Tampilkan panduan ini
 
 Perintah:
   help
@@ -37,7 +38,7 @@ Perintah:
   assets [--customerId ID] [--q TEKS] [--cid CID]
          [--status Active|Pending|Suspended|Terminated] [--company NAMA]
          [--detailTemplateId ID] [--page N]
-  comment <id|trackingId> --text TEKS [--public | --internal] [--actionType finish]
+  comment <id|trackingId> --text TEKS (--public | --internal) [--actionType finish]
   note <id|trackingId> --text TEKS [--type internal|follow_up|escalation|customer_update]
   sla-follow-up <id|trackingId>
   snooze <id|trackingId> [--minutes N]
@@ -116,7 +117,13 @@ function scrubSecret(value, token) {
   return text;
 }
 
-function resolveConfig(env) {
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+function isLoopbackHost(hostname) {
+  return LOOPBACK_HOSTS.has(String(hostname || "").toLowerCase());
+}
+
+function resolveConfig(env, flags = {}) {
   const rawBaseUrl = String(env?.NOC_BASE_URL ?? "").trim();
   if (!rawBaseUrl) {
     throw new ApiError("Environment NOC_BASE_URL belum diset.");
@@ -129,6 +136,15 @@ function resolveConfig(env) {
   }
   if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
     throw new ApiError("NOC_BASE_URL harus menggunakan protokol http:// atau https://.");
+  }
+  if (
+    parsedUrl.protocol === "http:" &&
+    !isLoopbackHost(parsedUrl.hostname) &&
+    !flags["allow-insecure-http"]
+  ) {
+    throw new ApiError(
+      "NOC_BASE_URL non-loopback wajib menggunakan https:// (atau sertakan --allow-insecure-http jika disengaja)."
+    );
   }
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
 
@@ -457,8 +473,11 @@ async function dispatch(ctx, command, positionals, flags) {
       if (flags.public && flags.internal) {
         throw new UsageError("Gunakan salah satu saja: --public atau --internal.");
       }
+      if (!flags.public && !flags.internal) {
+        throw new UsageError("Flag --public atau --internal wajib disertakan pada perintah comment.");
+      }
       const text = requireStringFlag(flags, "text");
-      const body = { text, isPublic: flags.internal ? false : true };
+      const body = { text, isPublic: Boolean(flags.public) };
       if (typeof flags.actionType === "string" && flags.actionType.trim()) {
         body.actionType = flags.actionType.trim();
       }
@@ -595,7 +614,7 @@ export async function runCli(
   }
 
   try {
-    const config = resolveConfig(env);
+    const config = resolveConfig(env, flags);
     const { data, context } = await dispatch(
       { fetchImpl, ...config },
       command,

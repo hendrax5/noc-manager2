@@ -33,10 +33,20 @@ function generateTrackingId() {
   return id;
 }
 
+const INT4_MAX = 2_147_483_647;
+
 function parsePositiveIntQuery(value) {
   if (value == null || value === "") return null;
   const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return Number.isInteger(n) && n > 0 && n <= INT4_MAX ? n : null;
+}
+
+function csvClause(field, raw) {
+  if (!raw) return null;
+  const values = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (values.length === 1) return { [field]: values[0] };
+  if (values.length > 1) return { [field]: { in: values } };
+  return null;
 }
 
 export async function GET(req) {
@@ -83,19 +93,11 @@ export async function GET(req) {
       clauses.push({ workType: "ServiceWork", serviceWorkTypeId });
     }
 
-    const statusParam = searchParams.get("status");
-    if (statusParam) {
-      const statuses = statusParam.split(",").map((s) => s.trim()).filter(Boolean);
-      if (statuses.length === 1) clauses.push({ status: statuses[0] });
-      else if (statuses.length > 1) clauses.push({ status: { in: statuses } });
-    }
+    const statusClause = csvClause("status", searchParams.get("status"));
+    if (statusClause) clauses.push(statusClause);
 
-    const priorityParam = searchParams.get("priority");
-    if (priorityParam) {
-      const priorities = priorityParam.split(",").map((s) => s.trim()).filter(Boolean);
-      if (priorities.length === 1) clauses.push({ priority: priorities[0] });
-      else if (priorities.length > 1) clauses.push({ priority: { in: priorities } });
-    }
+    const priorityClause = csvClause("priority", searchParams.get("priority"));
+    if (priorityClause) clauses.push(priorityClause);
 
     const departmentId = parsePositiveIntQuery(searchParams.get("departmentId"));
     if (departmentId) clauses.push({ departmentId });

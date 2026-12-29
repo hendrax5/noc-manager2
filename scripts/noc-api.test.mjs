@@ -126,6 +126,42 @@ describe("help and env validation", () => {
     assert.notEqual(code, 0);
     assert.match(io.err, /NOC_USER_TOKEN/);
   });
+
+  it("rejects plaintext http:// for non-loopback hosts unless --allow-insecure-http is passed", async () => {
+    const { fetchImpl, calls } = createMockFetch(() => jsonResponse({ count: 0, tickets: [] }));
+
+    const ioBlocked = createBuffers();
+    const blocked = await runCli(["sla-alerts"], {
+      env: { NOC_BASE_URL: "http://noc.example.test", NOC_USER_TOKEN: TEST_TOKEN },
+      fetchImpl,
+      stdout: ioBlocked.stdout,
+      stderr: ioBlocked.stderr,
+    });
+    assert.equal(blocked, 1);
+    assert.match(ioBlocked.err, /https/i);
+    assert.equal(calls.length, 0);
+
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      const ioLoopback = createBuffers();
+      const ok = await runCli(["sla-alerts"], {
+        env: { NOC_BASE_URL: `http://${host}:3000`, NOC_USER_TOKEN: TEST_TOKEN },
+        fetchImpl,
+        stdout: ioLoopback.stdout,
+        stderr: ioLoopback.stderr,
+      });
+      assert.equal(ok, 0, `expected loopback ${host} to allow http://`);
+    }
+
+    const ioOverride = createBuffers();
+    const allowed = await runCli(["sla-alerts", "--allow-insecure-http"], {
+      env: { NOC_BASE_URL: "http://noc.example.test", NOC_USER_TOKEN: TEST_TOKEN },
+      fetchImpl,
+      stdout: ioOverride.stdout,
+      stderr: ioOverride.stderr,
+    });
+    assert.equal(allowed, 0);
+    assert.equal(calls.length, 4);
+  });
 });
 
 describe("read commands and headers", () => {
@@ -382,16 +418,26 @@ describe("trackingId resolution and mutation commands", () => {
     assert.deepEqual(JSON.parse(calls[2].body), { text: "Public update", isPublic: true });
   });
 
-  it("rejects conflicting --public and --internal flags on comment", async () => {
-    const io = createBuffers();
-    const code = await runCli(["comment", "77", "--text", "hi", "--public", "--internal"], {
+  it("rejects conflicting or missing --public/--internal flags on comment", async () => {
+    const ioConflict = createBuffers();
+    const codeConflict = await runCli(["comment", "77", "--text", "hi", "--public", "--internal"], {
       env: BASE_ENV,
       fetchImpl: createMockFetch(() => jsonResponse({})).fetchImpl,
-      stdout: io.stdout,
-      stderr: io.stderr,
+      stdout: ioConflict.stdout,
+      stderr: ioConflict.stderr,
     });
-    assert.notEqual(code, 0);
-    assert.match(io.err, /public.*internal/i);
+    assert.equal(codeConflict, 2);
+    assert.match(ioConflict.err, /public.*internal/i);
+
+    const ioMissing = createBuffers();
+    const codeMissing = await runCli(["comment", "77", "--text", "hi"], {
+      env: BASE_ENV,
+      fetchImpl: createMockFetch(() => jsonResponse({})).fetchImpl,
+      stdout: ioMissing.stdout,
+      stderr: ioMissing.stderr,
+    });
+    assert.equal(codeMissing, 2);
+    assert.match(ioMissing.err, /--public.*--internal/i);
   });
 
   it("supports note, sla-follow-up, and snooze with trackingId resolution", async () => {

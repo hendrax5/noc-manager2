@@ -8,6 +8,7 @@ import {
   sanitizePat,
   createUserApiTokenRecord,
   revokeUserApiTokenRecord,
+  writePatAudit,
 } from "../../../../lib/auth/personalTokens.js";
 
 const SAFE_TOKEN_SELECT = {
@@ -34,10 +35,25 @@ export function parsePositiveInt(raw) {
 }
 
 export function canManageUsers(session) {
-  const user = session?.user;
-  if (!user) return false;
-  if (user.role === "Admin") return true;
-  return Array.isArray(user.permissions) && user.permissions.includes("manage_users");
+  return session?.user?.role === "Admin";
+}
+
+function getAuditMeta(req, fallbackMethod, fallbackPath) {
+  let path = fallbackPath;
+  try {
+    if (req?.url) path = new URL(req.url).pathname;
+  } catch {
+    path = fallbackPath;
+  }
+  const ip =
+    req?.headers?.get?.("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req?.headers?.get?.("x-real-ip") ||
+    null;
+  return {
+    method: String(req?.method || fallbackMethod).toUpperCase(),
+    path,
+    ip,
+  };
 }
 
 function handlePatError(err, respond, fallbackMessage = "Internal Server Error") {
@@ -123,6 +139,15 @@ export function handleProfileTokensPost({ store, getSession, respond, now = () =
         now: currentTime,
       });
 
+      await writePatAudit(store, {
+        userId,
+        userApiTokenId: created.token.id,
+        ...getAuditMeta(req, "POST", "/api/profile/tokens"),
+        statusCode: 201,
+        message: "pat created",
+        createdAt: currentTime,
+      });
+
       return respond({ ...created.token, token: created.rawToken }, 201);
     } catch (err) {
       return handlePatError(err, respond, "Gagal membuat token.");
@@ -131,7 +156,7 @@ export function handleProfileTokensPost({ store, getSession, respond, now = () =
 }
 
 export function handleProfileTokenDelete({ store, getSession, respond, now = () => new Date() }) {
-  return async function DELETE(_req, context) {
+  return async function DELETE(req, context) {
     try {
       const session = await getSession();
       if (!session?.user) {
@@ -148,12 +173,24 @@ export function handleProfileTokenDelete({ store, getSession, respond, now = () 
         return respond({ error: "ID token tidak valid.", code: "PAT_INVALID_ID" }, 400);
       }
 
+      const currentTime = now();
       const result = await revokeUserApiTokenRecord(store, {
         tokenId,
         userId,
         isAdmin: false,
-        now: now(),
+        now: currentTime,
       });
+
+      if (!result.alreadyRevoked) {
+        await writePatAudit(store, {
+          userId,
+          userApiTokenId: result.token.id,
+          ...getAuditMeta(req, "DELETE", `/api/profile/tokens/${tokenId}`),
+          statusCode: 200,
+          message: "pat revoked",
+          createdAt: currentTime,
+        });
+      }
 
       return respond({ token: result.token, alreadyRevoked: result.alreadyRevoked }, 200);
     } catch (err) {
@@ -209,7 +246,7 @@ export function handleAdminUserTokensGet({ store, getSession, respond, now = () 
 }
 
 export function handleAdminUserTokenDelete({ store, getSession, respond, now = () => new Date() }) {
-  return async function DELETE(_req, context) {
+  return async function DELETE(req, context) {
     try {
       const session = await getSession();
       if (!session?.user) {
@@ -231,17 +268,31 @@ export function handleAdminUserTokenDelete({ store, getSession, respond, now = (
 
       const existing = await store.userApiToken.findUnique({
         where: { id: tokenId },
+        select: { id: true, userId: true },
       });
       if (!existing || existing.userId !== targetUserId) {
         return respond({ error: "Token tidak ditemukan.", code: "PAT_NOT_FOUND" }, 404);
       }
 
+      const actorId = parsePositiveInt(session.user.id) ?? 0;
+      const currentTime = now();
       const result = await revokeUserApiTokenRecord(store, {
         tokenId,
-        userId: parsePositiveInt(session.user.id) ?? 0,
+        userId: actorId,
         isAdmin: true,
-        now: now(),
+        now: currentTime,
       });
+
+      if (!result.alreadyRevoked) {
+        await writePatAudit(store, {
+          userId: actorId,
+          userApiTokenId: result.token.id,
+          ...getAuditMeta(req, "DELETE", `/api/users/${targetUserId}/tokens/${tokenId}`),
+          statusCode: 200,
+          message: "pat admin revoked",
+          createdAt: currentTime,
+        });
+      }
 
       return respond({ token: result.token, alreadyRevoked: result.alreadyRevoked }, 200);
     } catch (err) {

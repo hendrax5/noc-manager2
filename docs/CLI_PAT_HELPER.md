@@ -20,6 +20,7 @@ export NOC_USER_TOKEN="nocu_..."
 ```
 
 > Catatan keamanan:
+> - Script mewajibkan `https://` untuk `NOC_BASE_URL` non-loopback. Alamat loopback (`localhost`, `127.0.0.1`, `::1`) diizinkan memakai `http://`. Gunakan `--allow-insecure-http` hanya jika HTTP non-TLS benar-benar disengaja.
 > - Script selalu mengirim header `Authorization: Bearer <token>` dan `Accept: application/json`.
 > - Script tidak pernah mencetak token ke stdout, stderr, maupun pesan error (kemunculan token otomatis disensor menjadi `[REDACTED]`).
 > - Token `nocu_...` dibatasi oleh irisan cakupan (scope) token dan izin akun pemiliknya; bila token dicabut atau akun dinonaktifkan, request langsung ditolak (`401`).
@@ -54,7 +55,7 @@ export NOC_USER_TOKEN="nocu_..."
 ## Catatan Flag Penting
 
 - **`assets`**: bila `--customerId` diisi, otomatis memanggil `GET /api/assets/services?customerId=<ID>`. Selain itu memanggil `GET /api/assets/portfolio` (nilai `--cid` dikirim sebagai `q` jika `--q` tidak diisi).
-- **`comment`**: default publik (`--public`). Gunakan `--internal` untuk balasan internal. Opsional `--actionType finish`.
+- **`comment`**: wajib menyertakan salah satu dari `--public` atau `--internal` (tidak ada default, mencegah catatan internal terkirim sebagai publik secara tidak sengaja). Opsional `--actionType finish`.
 - **`note`**: nilai `--type` yang didukung: `internal` (default), `follow_up`, `escalation`, `customer_update`.
 - **`workflow-complete`**: `--idempotencyKey` (8–120 karakter) dibuat otomatis dengan UUID bila tidak diisi; sertakan secara eksplisit saat mengulang request yang sama. Jika memakai `--overrideCategoryId`, flag `--reason` wajib diisi.
 - **`resolve`**: default `--status Resolved`. Payload `--json` harus berupa JSON object dan akan digabung dengan `status`.
