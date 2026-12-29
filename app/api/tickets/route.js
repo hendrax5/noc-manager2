@@ -15,7 +15,8 @@ import { pickLeastBusyAssignee } from "@/lib/tickets/routing";
 import { notifyTicketEvent } from "@/lib/notify";
 import { TICKET_TYPES, TICKET_PRIORITIES, assertValidStatus } from "@/lib/tickets/status";
 import { normalizeDowntimeCustomData } from "@/lib/tickets/downtime";
-import { prepareTicketClassification, TicketClassificationError } from "@/lib/tickets/workClassification";
+import { prepareTicketClassification, TicketClassificationError, workTypeWhere } from "@/lib/tickets/workClassification";
+import { getPersonalCategoryIds, personalTicketGuard, andWhere } from "@/lib/tickets/personalCategories";
 import { createTicketPointsLog } from "@/lib/tickets/points";
 import { linkKnownCircuit } from '@/lib/services/circuitAssets';
 import { archiveAttachments } from '@/lib/integration/driveBackground';
@@ -30,6 +31,143 @@ function generateTrackingId() {
     if (i === 3) id += "-";
   }
   return id;
+}
+
+function parsePositiveIntQuery(value) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+export async function GET(req) {
+  try {
+    const auth = await resolveApiActor(req, { scope: "tickets:read" });
+    if (!auth.ok) return auth.response;
+    const { user } = auth.session;
+
+    const { searchParams } = new URL(req.url);
+    const limitRaw = parseInt(searchParams.get("limit") ?? "25", 10);
+    const offsetRaw = parseInt(searchParams.get("offset") ?? "0", 10);
+    const limit = Math.min(Math.max(Number.isFinite(limitRaw) ? limitRaw : 25, 1), 100);
+    const offset = Math.max(Number.isFinite(offsetRaw) ? offsetRaw : 0, 0);
+
+    const isCS = user.department?.includes("CS") || user.department?.toLowerCase().includes("customer");
+    const canViewAll =
+      user.role === "Admin" ||
+      isCS ||
+      user.permissions?.includes("view_all_tickets") ||
+      user.permissions?.includes("manage_tickets");
+    const userId = parseInt(user.id, 10);
+
+    const personalCategoryIds = await getPersonalCategoryIds(prisma);
+    const clauses = [
+      personalTicketGuard({ user, personalCategoryIds }),
+    ];
+
+    if (!canViewAll) {
+      clauses.push({
+        OR: [
+          ...(Number.isInteger(userId) ? [{ assigneeId: userId }, { historyLogs: { some: { actorId: userId } } }] : []),
+          { departmentId: user.departmentId || -1 },
+        ],
+      });
+    }
+
+    const workTypeParam = searchParams.get("workType");
+    if (workTypeParam) {
+      clauses.push(workTypeWhere(workTypeParam));
+    }
+
+    const serviceWorkTypeId = parsePositiveIntQuery(searchParams.get("serviceWorkTypeId"));
+    if (serviceWorkTypeId) {
+      clauses.push({ workType: "ServiceWork", serviceWorkTypeId });
+    }
+
+    const statusParam = searchParams.get("status");
+    if (statusParam) {
+      const statuses = statusParam.split(",").map((s) => s.trim()).filter(Boolean);
+      if (statuses.length === 1) clauses.push({ status: statuses[0] });
+      else if (statuses.length > 1) clauses.push({ status: { in: statuses } });
+    }
+
+    const priorityParam = searchParams.get("priority");
+    if (priorityParam) {
+      const priorities = priorityParam.split(",").map((s) => s.trim()).filter(Boolean);
+      if (priorities.length === 1) clauses.push({ priority: priorities[0] });
+      else if (priorities.length > 1) clauses.push({ priority: { in: priorities } });
+    }
+
+    const departmentId = parsePositiveIntQuery(searchParams.get("departmentId"));
+    if (departmentId) clauses.push({ departmentId });
+
+    const assigneeParam = searchParams.get("assigneeId");
+    if (assigneeParam === "none") {
+      clauses.push({ assigneeId: null });
+    } else if (assigneeParam) {
+      const assigneeId = parsePositiveIntQuery(assigneeParam);
+      if (!assigneeId) {
+        return NextResponse.json({ error: "Invalid assigneeId" }, { status: 400 });
+      }
+      clauses.push({ assigneeId });
+    }
+
+    const q = (searchParams.get("q") || "").trim().slice(0, 200);
+    if (q) {
+      clauses.push({
+        OR: [
+          { title: { contains: q, mode: "insensitive" } },
+          { trackingId: { contains: q, mode: "insensitive" } },
+          { externalRef: { contains: q, mode: "insensitive" } },
+          { description: { contains: q, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    const where = andWhere(...clauses);
+    const [total, tickets] = await Promise.all([
+      prisma.ticket.count({ where }),
+      prisma.ticket.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: limit,
+        skip: offset,
+        select: {
+          id: true,
+          trackingId: true,
+          title: true,
+          status: true,
+          priority: true,
+          ticketType: true,
+          workType: true,
+          serviceWorkTypeId: true,
+          serviceWorkTypeLabel: true,
+          enableSla: true,
+          nextSlaDeadline: true,
+          responseDueAt: true,
+          resolutionDueAt: true,
+          firstRespondedAt: true,
+          slaBreaches: true,
+          departmentId: true,
+          department: { select: { id: true, name: true } },
+          assigneeId: true,
+          assignee: { select: { id: true, name: true, email: true } },
+          jobCategory: { select: { id: true, name: true } },
+          queue: { select: { id: true, name: true } },
+          createdAt: true,
+          updatedAt: true,
+          resolvedAt: true,
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      tickets,
+      pagination: { total, limit, offset, hasMore: offset + tickets.length < total },
+    });
+  } catch (error) {
+    console.error("[GET /api/tickets]", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
 }
 
 export async function POST(req) {
