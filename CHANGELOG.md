@@ -16,6 +16,7 @@ where practical. The rules for adding entries live in
 
 ### Changed
 
+- **Optimasi performa paket P0 (build standalone Docker, polling, lazy-load Recharts, caching).** Memindahkan `npm run build` ke tahap Docker build dan menjalankan `node .next/standalone/server.js` langsung saat container start; memisahkan timer live `TeamQueuePanel` ke komponen leaf `<ElapsedTimer>` serta membatasi polling saat tab aktif; menghapus fetch duplikat `/notes` di `TicketDetailClient`; memuat `DashboardCharts` secara lazy dengan `next/dynamic`; dan menambahkan cache TTL 30 detik in-memory pada `getAppConfig()` serta `getPersonalCategoryIds()`.
 - **Antrean Tim: permission role `view_team_queue`, hanya kasus berjalan, dan tampilan Split Master-Detail.** Menambahkan checkbox `view_team_queue` pada pengaturan role agar akses Antrean Tim bisa diberikan tanpa mengubah role menjadi Admin/Manager; memfilter daftar agar hanya menampilkan personel dan tiket yang masih aktif; serta mengganti layout accordion lama dengan panel dua kolom (roster + beban kerja di kiri, detail kasus aktif & durasi berjalan di kanan).
 
 ## [3.24.1] - 2026-12-05

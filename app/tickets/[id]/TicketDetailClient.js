@@ -187,7 +187,7 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
   };
 
   // Activity Notes State (Phase 34)
-  const [notes, setNotes] = useState([]);
+  const [notes, setNotes] = useState(ticket.notes || []);
   const [noteContent, setNoteContent] = useState("");
   const [noteType, setNoteType] = useState("internal");
   const [noteLoading, setNoteLoading] = useState(false);
@@ -196,11 +196,7 @@ export default function TicketDetailClient({ ticket, departments, users, jobCate
   const [now, setNow] = useState(new Date().getTime());
   useEffect(() => {
     setMounted(true);
-    // Fetch notes
-    fetch(`/api/tickets/${ticket.id}/notes`)
-      .then(r => r.ok ? r.json() : [])
-      .then(data => setNotes(data))
-      .catch(() => {});
+    setNotes(ticket.notes || []);
 
     // Sync state values with newly loaded server-side props
     setEditTitle(ticket.title);

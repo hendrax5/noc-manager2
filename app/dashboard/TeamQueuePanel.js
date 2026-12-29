@@ -23,23 +23,36 @@ function loadBarColor(count) {
   return "var(--ui-success)";
 }
 
+/** Isolated ticking leaf so elapsed updates never re-render the full queue panel. */
+function ElapsedTimer({ startedAt, initialNow, className = "" }) {
+  const [now, setNow] = useState(initialNow || 0);
+  useEffect(() => {
+    const tick = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        setNow(Date.now());
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 15000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+
+  if (!now) return null;
+  const elapsed = Math.max(0, now - startedAt);
+  return <span className={`${className} ${durationTone(elapsed, styles)}`}>{formatDuration(elapsed)}</span>;
+}
+
 export default function TeamQueuePanel() {
   const [state, setState] = useState({ status: "loading", members: [], total: 0, overflow: false, fetchedAt: null });
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState(ALL_CATEGORIES);
   const [selectedId, setSelectedId] = useState(null);
-  const [now, setNow] = useState(0);
   const [generation, setGeneration] = useState(0);
-
-  useEffect(() => {
-    setNow(Date.now());
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(clock);
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       setState(prev => ({ ...prev, status: prev.fetchedAt ? "refreshing" : "loading", error: "" }));
       try {
         const response = await fetch("/api/dashboard/team-queue", { cache: "no-store", signal: controller.signal });
@@ -53,13 +66,18 @@ export default function TeamQueuePanel() {
     }
     load();
     const interval = setInterval(load, 30000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
       controller.abort();
     };
   }, [generation]);
 
-  const refNow = now || (state.fetchedAt ? new Date(state.fetchedAt).getTime() : 0);
+  const refNow = state.fetchedAt ? new Date(state.fetchedAt).getTime() : 0;
   const search = query.trim().toLowerCase();
   const activeOnlyMembers = state.members
     .map(member => ({
@@ -99,7 +117,7 @@ export default function TeamQueuePanel() {
         </div>
         {state.fetchedAt && (
           <span className={styles.teamNote} role="status">
-            {state.status === "refreshing" ? "Memperbarui..." : now ? `Diperbarui ${formatWorkTime(state.fetchedAt)} WIB` : ""}
+            {state.status === "refreshing" ? "Memperbarui..." : `Diperbarui ${formatWorkTime(state.fetchedAt)} WIB`}
           </span>
         )}
       </div>
@@ -184,7 +202,7 @@ export default function TeamQueuePanel() {
                 {visible.map(member => {
                   const name = memberLabel(member);
                   const isSelected = activeMember?.id === member.id;
-                  const oldest = refNow ? Math.max(...member.queues.map(ticket => refNow - ticket.startedAt)) : 0;
+                  const oldestStart = Math.min(...member.queues.map(ticket => ticket.startedAt));
                   return (
                     <button
                       key={member.id}
@@ -199,11 +217,7 @@ export default function TeamQueuePanel() {
                       </div>
                       <div className={styles.teamRosterSub}>
                         <span>{memberDept(member)}</span>
-                        {refNow > 0 && (
-                          <span className={`${styles.workTime} ${durationTone(oldest, styles)}`}>
-                            {formatDuration(oldest)}
-                          </span>
-                        )}
+                        <ElapsedTimer startedAt={oldestStart} initialNow={refNow} className={styles.workTime} />
                       </div>
                       <div className={styles.teamLoadBar} aria-hidden="true">
                         <div
@@ -242,37 +256,32 @@ export default function TeamQueuePanel() {
                   <ul className={styles.teamDetailList}>
                     {[...activeMember.queues]
                       .sort((a, b) => a.startedAt - b.startedAt)
-                      .map(ticket => {
-                        const elapsed = refNow ? Math.max(0, refNow - ticket.startedAt) : 0;
-                        return (
-                          <li key={ticket.id} className={styles.teamCaseCard}>
-                            <div className={styles.teamCaseMain}>
-                              <div className={styles.teamMemberMeta}>
-                                <a href={`/tickets/${ticket.id}`} className={styles.trackingCode}>
-                                  {ticket.trackingId || `#${ticket.id}`}
-                                </a>
-                                <span className={styles.pill} style={{ ...statusStyle(ticket.status), border: "1px solid" }}>
-                                  {normalizeStatus(ticket.status)}
-                                </span>
-                                {ticket.category && <span className={styles.pill}>{ticket.category}</span>}
-                              </div>
-                              <a href={`/tickets/${ticket.id}`} className={styles.queueTitle}>{ticket.title}</a>
-                              <p className={styles.teamNote}>
-                                {ticket.customer !== "-" ? `${ticket.customer} · ` : ""}
-                                Mulai <strong className={styles.workTime}>{formatWorkTime(ticket.startedAt)} WIB</strong>
-                              </p>
+                      .map(ticket => (
+                        <li key={ticket.id} className={styles.teamCaseCard}>
+                          <div className={styles.teamCaseMain}>
+                            <div className={styles.teamMemberMeta}>
+                              <a href={`/tickets/${ticket.id}`} className={styles.trackingCode}>
+                                {ticket.trackingId || `#${ticket.id}`}
+                              </a>
+                              <span className={styles.pill} style={{ ...statusStyle(ticket.status), border: "1px solid" }}>
+                                {normalizeStatus(ticket.status)}
+                              </span>
+                              {ticket.category && <span className={styles.pill}>{ticket.category}</span>}
                             </div>
-                            {refNow > 0 && (
-                              <div className={styles.teamCaseTimer}>
-                                <div className={`${styles.teamCaseDuration} ${durationTone(elapsed, styles)}`}>
-                                  {formatDuration(elapsed)}
-                                </div>
-                                <span className={styles.teamNote}>berjalan</span>
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
+                            <a href={`/tickets/${ticket.id}`} className={styles.queueTitle}>{ticket.title}</a>
+                            <p className={styles.teamNote}>
+                              {ticket.customer !== "-" ? `${ticket.customer} · ` : ""}
+                              Mulai <strong className={styles.workTime}>{formatWorkTime(ticket.startedAt)} WIB</strong>
+                            </p>
+                          </div>
+                          <div className={styles.teamCaseTimer}>
+                            <div className={styles.teamCaseDuration}>
+                              <ElapsedTimer startedAt={ticket.startedAt} initialNow={refNow} />
+                            </div>
+                            <span className={styles.teamNote}>berjalan</span>
+                          </div>
+                        </li>
+                      ))}
                   </ul>
                 </div>
               )}
