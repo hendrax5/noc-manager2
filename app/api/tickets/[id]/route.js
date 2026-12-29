@@ -6,8 +6,7 @@ import { initializeTicketWorkflow, assertWorkflowResolved } from '@/lib/workflow
 import { prepareServiceWork, applyServiceWork, serviceWorkInputChanged, ServiceWorkError } from '@/lib/tickets/serviceWork';
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import {
   assertValidStatus,
   isTerminalStatus,
@@ -32,10 +31,127 @@ import { classificationFieldsChanged, affectedServicesChanged, prepareTicketClas
 import { activateDueServices, syncPlannedActivation, clearPlannedActivation } from "@/lib/services/rfsActivation";
 import { trackTicketOwnership } from "@/lib/tickets/ownership";
 
+const INT4_MAX = 2_147_483_647;
+
+export async function GET(req, { params }) {
+  try {
+    const auth = await resolveApiActor(req, { scope: "tickets:read" });
+    if (!auth.ok) return auth.response;
+    const { user } = auth.session;
+
+    const resolvedParams = await params;
+    const rawId = decodeURIComponent(String(resolvedParams.id || "")).trim();
+    if (!rawId) {
+      return NextResponse.json({ error: "Invalid ticket identifier" }, { status: 400 });
+    }
+    const parsedNumericId = /^\d+$/.test(rawId) ? parseInt(rawId, 10) : null;
+    const numericId =
+      parsedNumericId !== null && parsedNumericId > 0 && parsedNumericId <= INT4_MAX
+        ? parsedNumericId
+        : null;
+
+    const isCS = user.department?.includes("CS") || user.department?.toLowerCase().includes("customer");
+    const canViewAll =
+      user.role === "Admin" ||
+      isCS ||
+      user.permissions?.includes("view_all_tickets") ||
+      user.permissions?.includes("manage_tickets");
+    const canViewInternalNotes =
+      user.role === "Admin" ||
+      isCS ||
+      user.permissions?.includes("view_internal_notes") ||
+      user.permissions?.includes("manage_tickets");
+    const userId = parseInt(user.id, 10);
+
+    const ticket = await prisma.ticket.findFirst({
+      where: {
+        OR: [
+          { trackingId: rawId },
+          ...(numericId ? [{ id: numericId }] : []),
+        ],
+      },
+      include: {
+        department: { select: { id: true, name: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        jobCategory: { select: { id: true, name: true, score: true } },
+        queue: { select: { id: true, name: true } },
+        services: {
+          select: {
+            id: true,
+            cid: true,
+            name: true,
+            status: true,
+            company: true,
+            plannedActiveAt: true,
+            activatedAt: true,
+            customer: { select: { id: true, name: true } },
+          },
+        },
+        bodWindow: true,
+        workflowPhases: {
+          orderBy: { ordinal: "asc" },
+          include: {
+            definition: { select: { id: true, key: true, label: true, ordinal: true } },
+            assignee: { select: { id: true, name: true, email: true } },
+            completer: { select: { id: true, name: true, email: true } },
+          },
+        },
+        comments: {
+          ...(canViewInternalNotes ? {} : { where: { isPublic: true } }),
+          orderBy: { createdAt: "asc" },
+          include: { author: { select: { id: true, name: true, email: true } } },
+        },
+        notes: canViewInternalNotes
+          ? {
+              orderBy: { createdAt: "desc" },
+              include: { author: { select: { id: true, name: true, email: true } } },
+            }
+          : false,
+        historyLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          include: { actor: { select: { id: true, name: true, email: true } } },
+        },
+      },
+    });
+
+    if (!ticket || !canAccessPersonalTicket(user, ticket)) {
+      return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
+    }
+
+    if (!canViewAll) {
+      let interacted = false;
+      if (Number.isInteger(userId)) {
+        if (ticket.assigneeId === userId || ticket.departmentId === user.departmentId) {
+          interacted = true;
+        } else {
+          const priorHistory = await prisma.ticketHistory.findFirst({
+            where: { ticketId: ticket.id, actorId: userId },
+            select: { id: true },
+          });
+          interacted = Boolean(priorHistory);
+        }
+      }
+      if (!interacted) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+
+    return NextResponse.json({
+      ...ticket,
+      notes: canViewInternalNotes ? ticket.notes || [] : [],
+    });
+  } catch (error) {
+    console.error("[GET /api/tickets/[id]]", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
 export async function PATCH(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const userId = session.user.id ? parseInt(session.user.id) : null;
     const resolvedParams = await params;
     const id = parseInt(resolvedParams.id);
@@ -475,7 +591,10 @@ export async function PATCH(req, { params }) {
     }
     return { ticket, oldTicket, nextStatus };
     }, { timeout: 20000 });
-    if (result instanceof Response) return result;
+    if (result instanceof Response) {
+      await auth.audit(result.status, "ticket update rejected", { ticketId: id });
+      return result;
+    }
     const { ticket, oldTicket, nextStatus } = result;
 
     // RFS sweep opportunity: a registration whose RFS already passed activates now instead
@@ -503,6 +622,7 @@ export async function PATCH(req, { params }) {
       });
     }
 
+    await auth.audit(200, "ticket updated", { ticketId: id });
     return NextResponse.json(ticket);
   } catch (error) {
     if (error instanceof WorkflowError) return NextResponse.json({error:error.message},{status:error.status});
@@ -514,10 +634,9 @@ export async function PATCH(req, { params }) {
 
 export async function DELETE(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
     const isCS =
       session.user.department?.includes("CS") ||
       session.user.department?.toLowerCase().includes("customer");
@@ -560,6 +679,7 @@ export async function DELETE(req, { params }) {
     await tx.ticket.delete({ where: { id } });
 
     });
+    await auth.audit(200, "ticket deleted", { ticketId: id });
     return NextResponse.json({ message: "Deleted" });
   } catch (error) {
     if (error instanceof WorkflowError) return NextResponse.json({error:error.message},{status:error.status});

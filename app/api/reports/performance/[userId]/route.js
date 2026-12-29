@@ -1,16 +1,14 @@
 import {workflowFlags} from '@/lib/workflows/flags';
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { canViewUserPerformance } from "@/lib/reports/performanceAccess";
 import { buildUserPerformance } from "@/lib/reports/performance";
 
 export async function GET(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await resolveApiActor(req, { scope: "reports:read" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     session.user.reportScopeEnforced = (await workflowFlags()).privacy_enforced;
     const resolvedParams = await params;

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getMasterUser } from '../../trouble-masters/user';
+import { resolveMasterUser } from '../../trouble-masters/user';
 import { prisma } from '@/lib/prisma';
 import { canManageSapAssets, loadSapCandidates, mapSapCircuit, SapAssetError } from '@/lib/services/sapAssets';
 import { matchesCircuitQuery } from '@/lib/services/circuitCandidates';
@@ -10,8 +10,9 @@ function errorResult(error) {
 }
 export async function GET(req) {
   try {
-    const user=await getMasterUser();
-    if (!user) return NextResponse.json({error:'Unauthorized'},{status:401});
+    const auth = await resolveMasterUser(req, { scope: 'assets:read' });
+    if (!auth.ok) return auth.response;
+    const user = auth.user;
     if (!canManageSapAssets(user)) return NextResponse.json({error:'Forbidden'},{status:403});
     const params=new URL(req.url).searchParams;
     const page=Math.max(1,Math.min(100000,Math.floor(Number(params.get('page')))||1));
@@ -24,8 +25,9 @@ export async function GET(req) {
 }
 export async function POST(req) {
   try {
-    const user=await getMasterUser();
-    if (!user) return NextResponse.json({error:'Unauthorized'},{status:401});
+    const auth = await resolveMasterUser(req, { scope: 'assets:write' });
+    if (!auth.ok) return auth.response;
+    const user = auth.user;
     if (!canManageSapAssets(user)) return NextResponse.json({error:'Forbidden'},{status:403});
     const result=await mapSapCircuit(prisma,await req.json(),user.id);
     return NextResponse.json(result,{status:result.created?201:200});

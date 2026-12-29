@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../auth/[...nextauth]/route';
+import { resolveApiActor } from '@/lib/auth/requestAuth';
 import { prisma } from '@/lib/prisma';
 import { withCustomerCode } from '@/lib/customers/identity';
 
 export async function PATCH(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets'))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const auth = await resolveApiActor(request, { scope: 'assets:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    if (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     const resolveParams = await params;
     const body = await request.json();
@@ -42,8 +43,10 @@ export async function PATCH(request, { params }) {
 
 export async function DELETE(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets'))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const auth = await resolveApiActor(request, { scope: 'assets:write' });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    if (session.user.role !== 'Admin' && !session.user.permissions?.includes('manage_assets')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     const resolveParams = await params;
     const id = parseInt(resolveParams.id);

@@ -3,8 +3,7 @@ import {WorkflowError} from '@/lib/workflows/policy';
 import {syncWorkflowAssignee} from '@/lib/workflows/ticketOwnership';
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../../../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { normalizeStatus, isTerminalStatus } from "@/lib/tickets/status";
 import { refreshFollowUpDeadline } from "@/lib/tickets/sla";
 import { pickLeastBusyAssignee } from "@/lib/tickets/routing";
@@ -16,8 +15,9 @@ import { trackTicketOwnership } from "@/lib/tickets/ownership";
 
 export async function POST(req, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const resolvedParams = await params;
     const ticketId = parseInt(resolvedParams.id);
@@ -228,6 +228,7 @@ export async function POST(req, { params }) {
       });
     }
 
+    await auth.audit(201, "comment created", { ticketId });
     return NextResponse.json(comment, { status: 201 });
   } catch (error) {
     if(error instanceof WorkflowError)return NextResponse.json({error:error.message},{status:error.status});

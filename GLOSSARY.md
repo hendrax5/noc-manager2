@@ -22,3 +22,13 @@ _Avoid_: Nilai formal evaluasi, skor cohort
 
 **Cakupan Laporan**:
 Batas visibilitas anggota, kategori tim, dan daftar tiket penelusuran sesuai peran serta izin pengguna yang mengakses laporan.
+
+## Autentikasi & Akses API
+
+**Token Akses Pribadi (PAT)**:
+Kredensial API milik satu pengguna tertentu dengan batas cakupan domain dan masa berlaku yang bertindak atas nama pengguna tersebut tanpa melampaui hak perannya.
+_Avoid_: API key global, login cookie script, password script
+
+**Kunci Aplikasi Integrasi**:
+Kredensial server-to-server milik sebuah sistem atau konektor eksternal yang tidak terikat ke identitas pengguna tertentu.
+_Avoid_: Token user, PAT

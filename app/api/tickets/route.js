@@ -9,14 +9,14 @@ import { initializeTicketWorkflow } from '@/lib/workflows/ticketWorkflow';
 import { prepareServiceWork, ServiceWorkError } from '@/lib/tickets/serviceWork';
 import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { buildSlaDeadlines } from "@/lib/tickets/sla";
 import { pickLeastBusyAssignee } from "@/lib/tickets/routing";
 import { notifyTicketEvent } from "@/lib/notify";
 import { TICKET_TYPES, TICKET_PRIORITIES, assertValidStatus } from "@/lib/tickets/status";
 import { normalizeDowntimeCustomData } from "@/lib/tickets/downtime";
-import { prepareTicketClassification, TicketClassificationError } from "@/lib/tickets/workClassification";
+import { prepareTicketClassification, TicketClassificationError, workTypeWhere } from "@/lib/tickets/workClassification";
+import { getPersonalCategoryIds, personalTicketGuard, andWhere } from "@/lib/tickets/personalCategories";
 import { createTicketPointsLog } from "@/lib/tickets/points";
 import { linkKnownCircuit } from '@/lib/services/circuitAssets';
 import { archiveAttachments } from '@/lib/integration/driveBackground';
@@ -33,10 +33,150 @@ function generateTrackingId() {
   return id;
 }
 
+const INT4_MAX = 2_147_483_647;
+
+function parsePositiveIntQuery(value) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 && n <= INT4_MAX ? n : null;
+}
+
+function csvClause(field, raw) {
+  if (!raw) return null;
+  const values = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (values.length === 1) return { [field]: values[0] };
+  if (values.length > 1) return { [field]: { in: values } };
+  return null;
+}
+
+export async function GET(req) {
+  try {
+    const auth = await resolveApiActor(req, { scope: "tickets:read" });
+    if (!auth.ok) return auth.response;
+    const { user } = auth.session;
+
+    const { searchParams } = new URL(req.url);
+    const limitRaw = parseInt(searchParams.get("limit") ?? "25", 10);
+    const offsetRaw = parseInt(searchParams.get("offset") ?? "0", 10);
+    const limit = Math.min(Math.max(Number.isFinite(limitRaw) ? limitRaw : 25, 1), 100);
+    const offset = Math.max(Number.isFinite(offsetRaw) ? offsetRaw : 0, 0);
+
+    const isCS = user.department?.includes("CS") || user.department?.toLowerCase().includes("customer");
+    const canViewAll =
+      user.role === "Admin" ||
+      isCS ||
+      user.permissions?.includes("view_all_tickets") ||
+      user.permissions?.includes("manage_tickets");
+    const userId = parseInt(user.id, 10);
+
+    const personalCategoryIds = await getPersonalCategoryIds(prisma);
+    const clauses = [
+      personalTicketGuard({ user, personalCategoryIds }),
+    ];
+
+    if (!canViewAll) {
+      clauses.push({
+        OR: [
+          ...(Number.isInteger(userId) ? [{ assigneeId: userId }, { historyLogs: { some: { actorId: userId } } }] : []),
+          { departmentId: user.departmentId || -1 },
+        ],
+      });
+    }
+
+    const workTypeParam = searchParams.get("workType");
+    if (workTypeParam) {
+      clauses.push(workTypeWhere(workTypeParam));
+    }
+
+    const serviceWorkTypeId = parsePositiveIntQuery(searchParams.get("serviceWorkTypeId"));
+    if (serviceWorkTypeId) {
+      clauses.push({ workType: "ServiceWork", serviceWorkTypeId });
+    }
+
+    const statusClause = csvClause("status", searchParams.get("status"));
+    if (statusClause) clauses.push(statusClause);
+
+    const priorityClause = csvClause("priority", searchParams.get("priority"));
+    if (priorityClause) clauses.push(priorityClause);
+
+    const departmentId = parsePositiveIntQuery(searchParams.get("departmentId"));
+    if (departmentId) clauses.push({ departmentId });
+
+    const assigneeParam = searchParams.get("assigneeId");
+    if (assigneeParam === "none") {
+      clauses.push({ assigneeId: null });
+    } else if (assigneeParam) {
+      const assigneeId = parsePositiveIntQuery(assigneeParam);
+      if (!assigneeId) {
+        return NextResponse.json({ error: "Invalid assigneeId" }, { status: 400 });
+      }
+      clauses.push({ assigneeId });
+    }
+
+    const q = (searchParams.get("q") || "").trim().slice(0, 200);
+    if (q) {
+      clauses.push({
+        OR: [
+          { title: { contains: q, mode: "insensitive" } },
+          { trackingId: { contains: q, mode: "insensitive" } },
+          { externalRef: { contains: q, mode: "insensitive" } },
+          { description: { contains: q, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    const where = andWhere(...clauses);
+    const [total, tickets] = await Promise.all([
+      prisma.ticket.count({ where }),
+      prisma.ticket.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: limit,
+        skip: offset,
+        select: {
+          id: true,
+          trackingId: true,
+          title: true,
+          status: true,
+          priority: true,
+          ticketType: true,
+          workType: true,
+          serviceWorkTypeId: true,
+          serviceWorkTypeLabel: true,
+          enableSla: true,
+          nextSlaDeadline: true,
+          responseDueAt: true,
+          resolutionDueAt: true,
+          firstRespondedAt: true,
+          slaBreaches: true,
+          departmentId: true,
+          department: { select: { id: true, name: true } },
+          assigneeId: true,
+          assignee: { select: { id: true, name: true, email: true } },
+          jobCategory: { select: { id: true, name: true } },
+          queue: { select: { id: true, name: true } },
+          createdAt: true,
+          updatedAt: true,
+          resolvedAt: true,
+        },
+      }),
+    ]);
+
+    return NextResponse.json({
+      tickets,
+      pagination: { total, limit, offset, hasMore: offset + tickets.length < total },
+    });
+  } catch (error) {
+    console.error("[GET /api/tickets]", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await resolveApiActor(req, { scope: "tickets:write" });
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     const isCS =
       session.user.department?.includes("CS") ||
@@ -218,6 +358,7 @@ export async function POST(req) {
       message: `New ${ticket.ticketType} ticket ${ticket.trackingId}: ${ticket.title}`,
     });
 
+    await auth.audit(201, "ticket created", { ticketId: ticket.id });
     return NextResponse.json(ticket, { status: 201 });
   } catch (error) {
     if (error instanceof CidValidationError) return NextResponse.json({error:error.message},{status:error.status||400});

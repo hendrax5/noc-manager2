@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { resolveApiActor } from "@/lib/auth/requestAuth";
 import { prisma } from "@/lib/prisma";
 import { notifyTicketEvent } from "@/lib/notify";
 
@@ -13,10 +12,20 @@ export async function POST(req, { params }) {
     const rawId = decodeURIComponent((await params).id || "");
     const isNumericId = /^\d+$/.test(rawId);
 
+    let auth = null;
     let where;
     if (isNumericId) {
-      const session = await getServerSession(authOptions);
-      if (!session) return NextResponse.json({ error: "Not found" }, { status: 404 });
+      auth = await resolveApiActor(req, { scope: "tickets:write" });
+      if (!auth.ok) {
+        if (
+          auth.response.status === 401 &&
+          !req.headers.get("authorization") &&
+          !req.headers.get("x-api-key")
+        ) {
+          return NextResponse.json({ error: "Not found" }, { status: 404 });
+        }
+        return auth.response;
+      }
       where = { id: parseInt(rawId, 10) };
     } else {
       where = { trackingId: rawId };
@@ -60,6 +69,7 @@ export async function POST(req, { params }) {
       message: `CSAT ${score}/5 for ${updated.trackingId}`,
     });
 
+    if (auth) await auth.audit(200, "csat recorded", { ticketId: ticket.id });
     return NextResponse.json({ ok: true, csatScore: score });
   } catch (error) {
     console.error("[csat]", error);
