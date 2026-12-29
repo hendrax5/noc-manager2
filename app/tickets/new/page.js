@@ -16,15 +16,20 @@ export default async function NewTicketPage({ searchParams }) {
   const canCreate = session.user.role === 'Admin' || isCS || session.user.permissions?.includes('create_tickets') || session.user.permissions?.includes('manage_tickets');
   if (!canCreate) redirect('/tickets');
 
-  const departments = await prisma.department.findMany({ orderBy: { name: 'asc' } });
-  const categories = await prisma.jobCategory.findMany({ where: { active: true }, orderBy: { name: 'asc' } });
-  const users = await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, departmentId: true }, orderBy: { name: 'asc' } });
-  // Evaluate the dynamic components globally set by operations logic
-  const customFields = await prisma.customField.findMany({ where: { active: true }, orderBy: { id: 'asc' } });
-  const services = await prisma.service.findMany({ include: { identifiers: {select:{code:true,family:true}}, customer: true }, orderBy: { name: 'asc' } });
-  const serviceTemplates = await prisma.serviceTemplate.findMany({ orderBy: { name: 'asc' } });
-  
-  const config = await getAppConfig();
+  const needsInstallWorkType = defaultWorkType === 'ServiceWork' && query?.operation === 'Installation';
+  const [departments, categories, users, customFields, services, serviceTemplates, config, initialServiceWorkType] = await Promise.all([
+    prisma.department.findMany({ orderBy: { name: 'asc' } }),
+    prisma.jobCategory.findMany({ where: { active: true }, orderBy: { name: 'asc' } }),
+    prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, departmentId: true }, orderBy: { name: 'asc' } }),
+    // Evaluate the dynamic components globally set by operations logic
+    prisma.customField.findMany({ where: { active: true }, orderBy: { id: 'asc' } }),
+    prisma.service.findMany({ include: { identifiers: { select: { code: true, family: true } }, customer: true }, orderBy: { name: 'asc' } }),
+    prisma.serviceTemplate.findMany({ orderBy: { name: 'asc' } }),
+    getAppConfig(),
+    needsInstallWorkType
+      ? prisma.serviceWorkType.findFirst({ where: { active: true, operation: 'Installation' }, orderBy: { sortOrder: 'asc' } })
+      : Promise.resolve(null),
+  ]);
   const companies = config.companyNames ? config.companyNames.split(',').map(s => s.trim()) : ["ION", "SDC", "Sistercompany"];
   const deptAutoRouteMap = config.deptAutoRouteMap || {};
   
@@ -33,8 +38,6 @@ export default async function NewTicketPage({ searchParams }) {
   const defaultTargetDeptId = targetRouteDeptId || departments[0]?.id;
   const initialService = services.find(service => String(service.id) === query?.serviceId);
   const canManageAssets = session.user.role === 'Admin' || session.user.permissions?.includes('manage_assets') || false;
-  const initialServiceWorkType = defaultWorkType === 'ServiceWork' && query?.operation === 'Installation'
-    ? await prisma.serviceWorkType.findFirst({ where: { active: true, operation: 'Installation' }, orderBy: { sortOrder: 'asc' } }) : null;
 
   return (
     <main className="container">
